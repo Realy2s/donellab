@@ -10,7 +10,9 @@ cozum.py  -  "Beyin" dosyası (ekranla ilgisi yok, sadece hesap ve model üretim
   5. Braille + dokunsal eksen plakası, dokunsal 2B grafik plakası
   6. STL dosyası yazmak
 """
+import ast
 import math
+import re
 import struct
 import numpy as np
 import sympy as sp
@@ -27,14 +29,223 @@ IZINLI = {"pi": sp.pi, "e": sp.E, "x": x, "sqrt": sp.sqrt, "sin": sp.sin, "cos":
 
 
 def ifade_oku(metin):
-    """Guvenli, yalnizca izinli islemlere acik matematik ifadesi."""
-    from matematik_motoru import ifade
-    return ifade(metin)
+    """'x^2+1' gibi yazıyı sympy ifadesine çevirir."""
+    metin = metin.replace("π", "pi").replace("²", "^2").replace("³", "^3")
+    return parse_expr(metin, local_dict=IZINLI, transformations=DONUSUM)
 
 
 def sayi_oku(metin):
     """'3', 'pi', '2*pi' gibi sınır yazısını sympy sayısına çevirir."""
     return sp.sympify(ifade_oku(str(metin)))
+
+
+# --------------------------------------------------------------------------
+# 2B. İKİ DEĞİŞKENLİ FONKSİYONLAR: z = f(x, y)
+# --------------------------------------------------------------------------
+x2, y2 = sp.symbols("x y")
+
+_2B_FONKSIYONLAR = {
+    "sin": sp.sin, "cos": sp.cos, "tan": sp.tan,
+    "asin": sp.asin, "acos": sp.acos, "atan": sp.atan,
+    "sinh": sp.sinh, "cosh": sp.cosh, "tanh": sp.tanh,
+    "sqrt": sp.sqrt, "exp": sp.exp, "ln": sp.log,
+    "log": sp.log, "abs": sp.Abs,
+}
+_2B_SABITLER = {"pi": sp.pi, "e": sp.E}
+
+
+def _ast_2b_cevir(node):
+    """Yalnızca izin verilen matematik AST düğümlerini SymPy'ye çevirir.
+
+    parse_expr/eval kullanmadan, kullanıcı girdisinden güvenli bir ifade ağacı
+    kurar. Python kodu, attribute erişimi, indeksleme ve bilinmeyen isimler reddedilir.
+    """
+    if isinstance(node, ast.Expression):
+        return _ast_2b_cevir(node.body)
+    if isinstance(node, ast.Constant):
+        if isinstance(node.value, bool) or not isinstance(node.value, (int, float)):
+            raise ValueError("Yalnızca sayısal sabitler kullanılabilir.")
+        return sp.sympify(node.value)
+    if isinstance(node, ast.Name):
+        if node.id == "x":
+            return x2
+        if node.id == "y":
+            return y2
+        if node.id in _2B_SABITLER:
+            return _2B_SABITLER[node.id]
+        if node.id in _2B_FONKSIYONLAR:
+            return _2B_FONKSIYONLAR[node.id]
+        raise ValueError(f"İzin verilmeyen isim: {node.id}")
+    if isinstance(node, ast.BinOp):
+        sol = _ast_2b_cevir(node.left)
+        sag = _ast_2b_cevir(node.right)
+        islemler = {
+            ast.Add: lambda a, b: a + b,
+            ast.Sub: lambda a, b: a - b,
+            ast.Mult: lambda a, b: a * b,
+            ast.Div: lambda a, b: a / b,
+            ast.Pow: lambda a, b: a ** b,
+        }
+        for tur, islem in islemler.items():
+            if isinstance(node.op, tur):
+                return islem(sol, sag)
+        raise ValueError("Bu işlem desteklenmiyor. +, -, *, / ve ^ kullanın.")
+    if isinstance(node, ast.UnaryOp):
+        deger = _ast_2b_cevir(node.operand)
+        if isinstance(node.op, ast.UAdd):
+            return deger
+        if isinstance(node.op, ast.USub):
+            return -deger
+        raise ValueError("Bu tekli işlem desteklenmiyor.")
+    if isinstance(node, ast.Call):
+        if not isinstance(node.func, ast.Name) or node.func.id not in _2B_FONKSIYONLAR:
+            raise ValueError("Yalnızca izin verilen matematik fonksiyonları çağrılabilir.")
+        if node.keywords:
+            raise ValueError("Fonksiyonlarda isimli parametre kullanılamaz.")
+        if not 1 <= len(node.args) <= 2:
+            raise ValueError("Fonksiyonun parametre sayısı geçersiz.")
+        fonk = _2B_FONKSIYONLAR[node.func.id]
+        return fonk(*[_ast_2b_cevir(arg) for arg in node.args])
+    raise ValueError("İfade desteklenmeyen bir sözdizimi içeriyor.")
+
+
+def ifade_oku_2b(metin):
+    """f(x,y) ifadesini güvenli, izin listeli AST üzerinden SymPy'ye çevirir.
+
+    Kabul edilen örnekler: x^2+y^2, sin(x)+cos(y), 2*x+3*y.
+    Girişte f(x,y)= öneki varsa otomatik kaldırılır.
+    """
+    if not isinstance(metin, str) or not metin.strip():
+        raise ValueError("Lütfen f(x,y) fonksiyonunu girin.")
+    ifade = metin.strip().replace("π", "pi").replace("²", "^2").replace("³", "^3")
+    ifade = ifade.replace("^", "**").replace("−", "-").replace("×", "*").replace("·", "*")
+    ifade = ifade.replace("÷", "/")
+    ifade = re.sub(r"^\s*f\s*\(\s*x\s*,\s*y\s*\)\s*=", "", ifade, flags=re.I)
+    try:
+        agac = ast.parse(ifade, mode="eval")
+        sonuc = _ast_2b_cevir(agac)
+    except (SyntaxError, TypeError, ValueError) as hata:
+        if isinstance(hata, ValueError):
+            raise
+        raise ValueError("Fonksiyon okunamadı. Örnek: x^2+y^2 veya sin(x)+cos(y).") from hata
+    if not isinstance(sonuc, sp.Expr):
+        raise ValueError("Girilen ifade bir matematik fonksiyonu olmalı.")
+    if sonuc.free_symbols - {x2, y2}:
+        raise ValueError("Fonksiyonda yalnızca x ve y değişkenleri kullanılabilir.")
+    return sonuc
+
+
+def hesapla_2b(f_metin, x_min, x_max, y_min, y_max, n_nokta=61):
+    """İki değişkenli yüzeyin gridini, türevlerini ve sayısal analizini üretir."""
+    if not (x_max > x_min and y_max > y_min):
+        raise ValueError("x ve y için bitiş değeri başlangıç değerinden büyük olmalı.")
+    n_nokta = int(max(25, min(150, n_nokta)))
+    # Bileşik Simpson 1/3 kuralı için alt aralık sayısı çift olmalı.
+    if (n_nokta - 1) % 2:
+        n_nokta = n_nokta + 1 if n_nokta < 150 else n_nokta - 1
+    f = ifade_oku_2b(f_metin)
+    fx = sp.diff(f, x2)
+    fy = sp.diff(f, y2)
+
+    fn = sp.lambdify((x2, y2), f, modules=["numpy"])
+    fxn = sp.lambdify((x2, y2), fx, modules=["numpy"])
+    fyn = sp.lambdify((x2, y2), fy, modules=["numpy"])
+
+    xv = np.linspace(float(x_min), float(x_max), n_nokta)
+    yv = np.linspace(float(y_min), float(y_max), n_nokta)
+    X, Y = np.meshgrid(xv, yv)
+
+    def degerlendir(fonksiyon, ad):
+        try:
+            deger = np.asarray(fonksiyon(X, Y), dtype=float)
+            deger = np.broadcast_to(deger, X.shape).copy()
+        except Exception as hata:
+            raise ValueError(f"{ad} bu aralıkta sayısal olarak hesaplanamadı: {hata}") from hata
+        if not np.all(np.isfinite(deger)):
+            raise ValueError(
+                f"{ad} seçilen x-y aralığının tamamında tanımlı değil. "
+                "Aralığı daraltın veya fonksiyonu kontrol edin."
+            )
+        return deger
+
+    Z = degerlendir(fn, "f(x,y)")
+    FX = degerlendir(fxn, "Kısmi türev f_x")
+    FY = degerlendir(fyn, "Kısmi türev f_y")
+    alan_ogesi = np.sqrt(1.0 + FX**2 + FY**2)
+
+    # Eşit aralıklı grid üzerinde bileşik Simpson 1/3 kuralı.
+    def simpson_1d(deger, koordinat, axis):
+        adet = deger.shape[axis]
+        if adet < 3 or adet % 2 == 0:
+            raise ValueError("Simpson hesabı için tek sayıda grid noktası gerekir.")
+        h = float(koordinat[1] - koordinat[0])
+        agirlik = np.ones(adet, dtype=float)
+        agirlik[1:-1:2] = 4.0
+        agirlik[2:-1:2] = 2.0
+        sekil = [1] * deger.ndim
+        sekil[axis] = adet
+        return (h / 3.0) * np.sum(deger * agirlik.reshape(sekil), axis=axis)
+
+    integral_y = simpson_1d(Z, yv, axis=0)
+    integral_isaretli = float(simpson_1d(integral_y, xv, axis=0))
+    alan_y = simpson_1d(alan_ogesi, yv, axis=0)
+    yuzey_alani = float(simpson_1d(alan_y, xv, axis=0))
+
+    return {
+        "f": f, "f_metin": f_metin, "fx": fx, "fy": fy,
+        "xv": xv, "yv": yv, "X": X, "Y": Y, "Z": Z,
+        "min_z": float(np.min(Z)), "max_z": float(np.max(Z)),
+        "integral_isaretli": integral_isaretli,
+        "yuzey_alani": yuzey_alani,
+        "n_nokta": n_nokta,
+    }
+
+
+def yuzey_stl_ucgenleri_2b(s, birim_mm=5.0):
+    """z=f(x,y) yüzeyini, alt düzlemi kapalı basılabilir STL üçgenlerine çevirir.
+
+    Katı; üstte fonksiyon yüzeyi, altta tüm yüzeyin minimumundan biraz aşağıda
+    bir taban ve dört çevre duvarından oluşur.
+    """
+    X, Y, Z = s["X"], s["Y"], s["Z"]
+    olcek = float(birim_mm)
+    if not math.isfinite(olcek) or olcek <= 0:
+        raise ValueError("STL ölçeği sıfırdan büyük olmalı.")
+    taban = float(np.min(Z) - max(0.5, 0.05 * (np.max(Z) - np.min(Z))))
+    ny, nx = Z.shape
+    liste = []
+
+    def ust(i, j):
+        return np.array([X[i, j] * olcek, Y[i, j] * olcek, Z[i, j] * olcek], dtype=float)
+
+    def alt(i, j):
+        return np.array([X[i, j] * olcek, Y[i, j] * olcek, taban * olcek], dtype=float)
+
+    # Üst ve alt ızgara yüzeyleri.
+    for i in range(ny - 1):
+        for j in range(nx - 1):
+            p00, p01 = ust(i, j), ust(i, j + 1)
+            p10, p11 = ust(i + 1, j), ust(i + 1, j + 1)
+            _ekle(liste, p00, p01, p11)
+            _ekle(liste, p00, p11, p10)
+
+            b00, b01 = alt(i, j), alt(i, j + 1)
+            b10, b11 = alt(i + 1, j), alt(i + 1, j + 1)
+            _ekle(liste, b00, b11, b01)
+            _ekle(liste, b00, b10, b11)
+
+    # Dört kenarın yan duvarları.
+    for j in range(nx - 1):
+        _ekle(liste, alt(0, j), ust(0, j + 1), ust(0, j))
+        _ekle(liste, alt(0, j), alt(0, j + 1), ust(0, j + 1))
+        _ekle(liste, alt(ny - 1, j), ust(ny - 1, j), ust(ny - 1, j + 1))
+        _ekle(liste, alt(ny - 1, j), ust(ny - 1, j + 1), alt(ny - 1, j + 1))
+    for i in range(ny - 1):
+        _ekle(liste, alt(i, 0), ust(i, 0), ust(i + 1, 0))
+        _ekle(liste, alt(i, 0), ust(i + 1, 0), alt(i + 1, 0))
+        _ekle(liste, alt(i, nx - 1), ust(i + 1, nx - 1), ust(i, nx - 1))
+        _ekle(liste, alt(i, nx - 1), alt(i + 1, nx - 1), ust(i + 1, nx - 1))
+    return liste
 
 
 # --------------------------------------------------------------------------
