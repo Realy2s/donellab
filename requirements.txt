@@ -1,6 +1,7 @@
-streamlit>=1.35
+streamlit>=1.40,<2.0
 numpy>=1.26
-sympy>=1.12
 plotly>=5.20
+sympy>=1.12
 Pillow>=10.0
 pytesseract>=0.3.10
+google-genai>=3.2.0

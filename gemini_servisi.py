@@ -1,99 +1,119 @@
 # -*- coding: utf-8 -*-
-"""Gemini Interactions API: sirasiyla isleme, gecici hata retry, model fallback."""
+"""Gemini Interactions API bağlantısı ve matematik sorusu alan çıkarımı."""
+from __future__ import annotations
+
 import base64
 import json
-import random
-import re
-import time
+from typing import Any
 
-MODELLER = ('gemini-3.8-flash','gemini-3.6-flash','gemini-3.5-flash-lite')
+DEFAULT_MODEL = "gemini-3.8-flash"
 
-PROMPT = '''Sen Turkce konusan dikkatli bir matematik ogretmenisin.
-Ilkokuldan universiteye kadar matematik problemi cozmeye calis.
-Fonksiyon, karmasik sozel problem, denklem, esitsizlik, trigonometri,
-limit, turev, integral, geometri, olasilik ve donel cisimleri destekle.
-Soruyu dogru yeniden ifade et, yeterli veri yoksa tahmin etme.
-Cozumu adim adim Turkce yaz; sonucu kontrol et, emin degilsen belirt.
-YALNIZCA asagidaki alanlari iceren gecerli JSON dondur (markdown kullanma):
-{
-  "question_type": "function|solid_of_revolution|other",
-  "normalized_question": "soru metni",
-  "explanation": "adim adim Turkce cozum",
-  "exact_answer": "sonuc veya bos string",
-  "sympy_task": "evaluate|solve|derivative|factor|simplify|integral|volume|none",
-  "expression": "yalniz matematik ifadesi: x^2+1 veya x^2-4=0; diger durumda bos",
-  "variable": "x",
-  "at": "deger hesaplama ise ornek 4; diger durumda bos",
-  "solid_function": "tek fonksiyonlu x ekseninde donen cisim ise f(x), degilse bos",
-  "inner_expression": "iki egri arasinda ic fonksiyon varsa yaz, yoksa bos",
-  "lower_bound": "varsa alt sinir; yoksa bos",
-  "upper_bound": "varsa ust sinir; yoksa bos",
-  "rotation_axis": "x|y|other|unknown"
+QUESTION_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "mode": {
+            "type": "string",
+            "enum": ["single", "double", "rotational", "unknown"],
+            "description": "single=f(x), double=f(x,y), rotational=dönel cisim sorusu, unknown=belirsiz",
+        },
+        "function": {"type": "string", "description": "Yalnızca matematiksel fonksiyon ifadesi; örneğin x^2+1 veya x^2+y^2. Bulunamıyorsa boş."},
+        "a": {"type": "string", "description": "Tek değişkenli veya dönel cisim için alt x sınırı. Belirsizse boş."},
+        "b": {"type": "string", "description": "Tek değişkenli veya dönel cisim için üst x sınırı. Belirsizse boş."},
+        "x_min": {"type": "string", "description": "Çift değişkenli x alt sınırı. Belirsizse boş."},
+        "x_max": {"type": "string", "description": "Çift değişkenli x üst sınırı. Belirsizse boş."},
+        "y_min": {"type": "string", "description": "Çift değişkenli y alt sınırı. Belirsizse boş."},
+        "y_max": {"type": "string", "description": "Çift değişkenli y üst sınırı. Belirsizse boş."},
+        "task": {
+            "type": "string",
+            "enum": ["analysis", "derivative", "integral", "limit", "volume", "unknown"],
+        },
+        "notes": {"type": "string", "description": "Belirsizlikleri ve kullanıcı tarafından kontrol edilmesi gereken noktaları Türkçe açıkla."},
+    },
+    "required": ["mode", "function", "a", "b", "x_min", "x_max", "y_min", "y_max", "task", "notes"],
 }
-Onemli: Diger matematik problemlerini asla donel cisim gibi isaretleme.
-Iki egri veya y ekseni etrafinda donme durumunda tek fonksiyonlu STL uydurma.
-SymPy alanlarinda 2*x kullan, 2x kullanma; ust icin ^, fonksiyon icin sqrt(x).
-''' 
 
 
-def _status(exc):
-    status = getattr(exc, 'code', None) or getattr(exc, 'status_code', None)
-    try: return int(status)
-    except (ValueError,TypeError):
-        m=re.search(r'\b(404|408|429|500|502|503|504)\b', str(exc))
-        return int(m.group(1)) if m else None
+def _client(api_key: str):
+    try:
+        from google import genai
+    except ImportError as exc:
+        raise RuntimeError("google-genai paketi kurulu değil. requirements.txt dosyasını güncelleyin.") from exc
+    return genai.Client(api_key=api_key)
 
 
-def json_oku(text):
-    s=(text or '').strip()
-    if s.startswith('```'):
-        s=re.sub(r'^```(?:json)?\s*|\s*```$', '', s, flags=re.I).strip()
-    try: data=json.loads(s)
-    except json.JSONDecodeError:
-        m=re.search(r'\{.*\}', s, re.S)
-        if m is None: raise ValueError('Gemini JSON olmayan cevap dondurdu.')
-        data=json.loads(m.group(0))
-    if not isinstance(data,dict) or not data.get('explanation'):
-        raise ValueError('Gemini eksik cozum dondurdu.')
-    return data
+def test_connection(api_key: str, model: str = DEFAULT_MODEL) -> str:
+    """API anahtarını ve seçilen modeli küçük bir istekle kontrol eder."""
+    if not api_key or not api_key.strip():
+        raise ValueError("Gemini API anahtarı girilmemiş.")
+    client = _client(api_key.strip())
+    try:
+        interaction = client.interactions.create(
+            model=(model or DEFAULT_MODEL).strip(),
+            input="Math Lab bağlantı testi. Yalnızca TAMAM yaz.",
+            store=False,
+        )
+        return (getattr(interaction, "output_text", None) or "Bağlantı yanıtı alındı.").strip()
+    finally:
+        close = getattr(client, "close", None)
+        if callable(close):
+            close()
 
 
-def soru_coz(api_key, metin='', resim=None, mime_type=None, max_attempts=2, sleep=time.sleep):
-    """Bir soruya bir istek zinciri; asla paralel istek baslatmaz.
+def analyze_question(
+    api_key: str,
+    question_text: str = "",
+    image_bytes: bytes | None = None,
+    image_mime_type: str | None = None,
+    model: str = DEFAULT_MODEL,
+) -> dict[str, Any]:
+    """Yazılı veya görsel matematik sorusundan uygulama alanlarını JSON olarak çıkarır.
 
-    resim: byte dizisi. Istege en fazla 8 MB resim kabul edilir.
+    Gemini yalnızca yapılandırılmış girdiyi ayıklar. Sayısal/sembolik sonuçları
+    doğrulama ve hesaplama Math Lab'in SymPy tabanlı motorunda yapılır.
     """
-    if not api_key: raise ValueError('Streamlit Secrets icinde GEMINI_API_KEY yok.')
-    if not metin.strip() and not resim: raise ValueError('Once soru yazin veya fotograf ekleyin.')
-    if resim and len(resim)>8*1024*1024: raise ValueError('Resim 8 MB sinirini asiyor.')
-    from google import genai
-    client=genai.Client(api_key=api_key)
-    input_data=[]
-    input_data.append({'type':'text','text': PROMPT + '\nKULLANICININ SORUSU:\n' + (metin or '')})
-    if resim:
-        image_type=mime_type or 'image/jpeg'
-        if image_type not in ('image/jpeg','image/png','image/webp'):
-            raise ValueError('Yalniz JPG, PNG veya WEBP fotograflar kullanin.')
-        input_data.append({'type':'image','data':base64.b64encode(resim).decode('ascii'),'mime_type':image_type})
+    if not api_key or not api_key.strip():
+        raise ValueError("Gemini API anahtarı girilmemiş.")
+    if not (question_text or "").strip() and not image_bytes:
+        raise ValueError("Bir soru metni yazın veya soru görseli yükleyin.")
 
-    son_hata=None
-    for model in MODELLER:
-        for deneme in range(max_attempts):
-            try:
-                yanit=client.interactions.create(model=model, input=input_data)
-                result=json_oku(yanit.output_text)
-                return result,model
-            except Exception as exc:
-                code=_status(exc)
-                son_hata=exc
-                if code in (408,429,500,502,503,504):
-                    if deneme < max_attempts-1:
-                        sleep(min(12,2**deneme)+random.uniform(0,0.5))
-                    continue
-                if code==404:
-                    # Model hesapta yoksa siradaki modeli dene.
-                    break
-                # 400/401/403 gibi istemci/izin hatalarinda israr etme.
-                raise
-    raise RuntimeError('Gemini modelleri yogun veya su anda erisilemiyor. '
-                       'Islemi daha sonra tekrar deneyin. Son hata: '+str(son_hata))
+    prompt = (
+        "Sen Math Lab matematik sorusu veri çıkarım yardımcısısın. Verilen soru metnini ve/veya görseli incele. "
+        "Soruyu çözme; yalnızca görünen matematiksel verileri JSON alanlarına ayır. "
+        "mode değerini tek değişkenli f(x) için single, iki değişkenli f(x,y) için double, "
+        "x ekseni çevresinde döndürme/dönel cisim için rotational seç. Emin değilsen unknown seç. "
+        "Fonksiyon ifadesini Python/SymPy uyumlu biçimde yaz; üs için ^, çarpma için * kullan. "
+        "Sınırlar görüntüde/metinde yoksa tahmin etme, boş bırak. Ondalık sayıları nokta ile yaz. "
+        "Dönel cisim sorusunda function, a, b alanlarını doldur. Çift değişkenli soruda x_min, x_max, y_min, y_max alanlarını doldur. "
+        "task alanını istenen işlemden seç. Açıklama ve belirsizlikleri Türkçe notes alanına yaz."
+    )
+    content: list[dict[str, Any]] = [{"type": "text", "text": prompt + "\n\nSoru metni:\n" + (question_text or "(Yalnızca görsel verildi.)")}]
+    if image_bytes:
+        content.append({
+            "type": "image",
+            "mime_type": image_mime_type or "image/jpeg",
+            "data": base64.b64encode(image_bytes).decode("ascii"),
+        })
+
+    client = _client(api_key.strip())
+    try:
+        interaction = client.interactions.create(
+            model=(model or DEFAULT_MODEL).strip(),
+            input=content,
+            store=False,
+            response_format={
+                "type": "text",
+                "mime_type": "application/json",
+                "schema": QUESTION_SCHEMA,
+            },
+        )
+        raw = getattr(interaction, "output_text", None)
+        if not raw:
+            raise RuntimeError("Gemini boş yanıt döndürdü. Soruyu farklı biçimde yazıp tekrar deneyin.")
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            raise ValueError("Gemini yanıtı beklenen JSON nesnesi biçiminde değil.")
+        return data
+    finally:
+        close = getattr(client, "close", None)
+        if callable(close):
+            close()

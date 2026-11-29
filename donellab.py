@@ -1,11 +1,9 @@
 # -*- coding: utf-8 -*-
-"""
-app.py - Arayüz dosyası.
-Çalıştırmak için proje klasöründe: python -m streamlit run app.py
-Hesaplama ve STL üretim işlevleri cozum.py dosyasındadır.
-"""
+"""Math Lab — dönel cisim, genel fonksiyon hesaplama ve Gemini destekli soru okuma."""
+from __future__ import annotations
 
 import io
+import os
 import re
 import zipfile
 
@@ -15,487 +13,511 @@ import streamlit as st
 import sympy as sp
 
 import cozum as c
+import gemini_servisi as gemini
+
+st.set_page_config(
+    page_title="Math Lab | Matematik Atölyesi",
+    page_icon="∑",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+# -----------------------------------------------------------------------------
+# Başlangıç ve ortak ayarlar
+# -----------------------------------------------------------------------------
+DEFAULTS = {
+    "main_section": "Dönel Cisim ve STL",
+    "f_in": "x^2+1", "a_in": "0", "b_in": "2", "tur": "",
+    "soru_metni": "", "mesaj": "",
+    "math_mode": "Tek Fonksiyon f(x)",
+    "math_1d_expr": "x^2+3*x+1", "math_1d_a": "-2", "math_1d_b": "2",
+    "math_2d_expr": "x^2+y^2", "math_2d_xmin": -3.0, "math_2d_xmax": 3.0,
+    "math_2d_ymin": -3.0, "math_2d_ymax": 3.0,
+    "math_2d_n": 61, "math_2d_scale": 5.0,
+    "gemini_key_input": "", "gemini_model": gemini.DEFAULT_MODEL,
+    "gemini_question": "", "gemini_parsed": None,
+}
+for key, value in DEFAULTS.items():
+    st.session_state.setdefault(key, value)
 
 
-st.set_page_config(page_title="Math Lab | Matematik Atölyesi", layout="wide")
-st.title("Math Lab")
-st.caption("Matematiksel fonksiyon analizi, dönel cisim modelleme ve dokunsal 3B çıktı platformu.")
-
-# ---------------------------------------------------------------------------
-# Başlangıç değerleri
-# ---------------------------------------------------------------------------
-for anahtar, ilk in {
-    "f_in": "x",
-    "a_in": "0",
-    "b_in": "3",
-    "tur": "",
-    "mesaj": "",
-}.items():
-    st.session_state.setdefault(anahtar, ilk)
-
-# Metin alanı başlangıç değeri. Dosya yükleyicisinin anahtarını Streamlit yönetir.
-st.session_state.setdefault("soru_metni", "")
+def get_gemini_key() -> str:
+    """Önce arayüzde girilen oturum anahtarını, sonra Cloud Secrets/env'i kullan."""
+    entered = str(st.session_state.get("gemini_key_input", "") or "").strip()
+    if entered:
+        return entered
+    try:
+        secret = st.secrets.get("GEMINI_API_KEY", "")
+        if secret:
+            return str(secret).strip()
+    except Exception:
+        pass
+    return str(os.getenv("GEMINI_API_KEY", "") or "").strip()
 
 
-# ---------------------------------------------------------------------------
-# CLAUDE / HARİCİ API GEREKTİRMEYEN YEREL SORU OKUMA
-# ---------------------------------------------------------------------------
-def metinden_soruyu_ayikla(metin):
-    """Desteklenen metin biçimlerinden f(x), a ve b değerlerini çıkarır.
+def clean_expression(value: str) -> str:
+    return (value or "").strip().replace("**", "^")
 
-    Örnekler:
-      f(x)=x^2+1, a=0, b=2
-      integral 0 ile 2 arasında: x^2+1
-      ∫_0^2 (x^2+1) dx
-    """
-    metin = (metin or "").strip().replace("−", "-").replace("×", "*").replace("²", "^2").replace("³", "^3")
-    if not metin:
-        raise ValueError("Soruyu yazın veya soldaki f(x), a ve b alanlarını elle doldurun.")
 
-    # En güvenilir ve açık biçim: f(x)=..., a=..., b=...
-    mf = re.search(r"f\s*\(\s*x\s*\)\s*=\s*(.+?)(?=\s*[,;]\s*(?:a|alt sınır)\s*=|$)", metin, re.I)
-    ma = re.search(r"(?:\ba\b|alt\s*sınır)\s*=\s*([^,;\s]+)", metin, re.I)
-    mb = re.search(r"(?:\bb\b|üst\s*sınır)\s*=\s*([^,;\s]+)", metin, re.I)
-    if mf and ma and mb:
-        return mf.group(1).strip().strip("() "), ma.group(1), mb.group(1)
-
-    # Yaygın matematik yazımı: ∫_0^2 (x^2+1) dx
-    integral = re.search(r"∫\s*_\s*\{?(-?\d+(?:\.\d+)?|pi)\}?\s*\^\s*\{?(-?\d+(?:\.\d+)?|pi)\}?\s*(?:\((.*?)\)|(.*?))\s*d\s*x", metin, re.I)
+def local_parse_single_question(text: str):
+    """Basit ve açık f(x), a, b metnini yerel olarak ayıklar; belirsizse reddeder."""
+    t = (text or "").strip().replace("−", "-").replace("×", "*").replace("²", "^2").replace("³", "^3")
+    if not t:
+        raise ValueError("Önce soru metnini yazın.")
+    f_match = re.search(r"(?:f\s*\(\s*x\s*\)|y)\s*=\s*(.+?)(?=\s*[,;]\s*(?:a|b)\s*=|$)", t, re.I)
+    a_match = re.search(r"\ba\s*=\s*([^,;\s]+)", t, re.I)
+    b_match = re.search(r"\bb\s*=\s*([^,;\s]+)", t, re.I)
+    if f_match and a_match and b_match:
+        return f_match.group(1).strip(), a_match.group(1), b_match.group(1)
+    integral = re.search(r"∫\s*_\s*\{?(-?\d+(?:\.\d+)?|pi)\}?\s*\^\s*\{?(-?\d+(?:\.\d+)?|pi)\}?\s*\((.*?)\)\s*d\s*x", t, re.I)
     if integral:
-        f = integral.group(3) if integral.group(3) is not None else integral.group(4)
-        return f.strip().strip("() "), integral.group(1), integral.group(2)
-
-    # Basit doğal dil kalıbı: "0 ile 2 arasında: x^2+1"
-    sinir = re.search(r"(-?\d+(?:\.\d+)?)\s*ile\s*(-?\d+(?:\.\d+)?)\s*arasında\s*:?\s*(.+)", metin, re.I)
-    if sinir:
-        return sinir.group(3).strip().strip("() "), sinir.group(1), sinir.group(2)
-
-    raise ValueError("Soruyu anlayamadım. Şu biçimde yazın: f(x)=x^2+1, a=0, b=2")
+        return integral.group(3).strip(), integral.group(1), integral.group(2)
+    raise ValueError("Soruyu şu biçimde yazın: f(x)=x^2+1, a=0, b=2")
 
 
-def oku_tiklandi():
-    """Metin sorusunu internet/API olmadan yerel olarak ayrıştırır."""
-    metin = st.session_state.get("soru_metni", "").strip()
-    gorsel = st.session_state.get("gorsel")
-
-    if metin:
+def read_question_callback():
+    """Dönel cisim ekranındaki yerel metin/OCR düğmesinin callback'i."""
+    question = str(st.session_state.get("soru_metni", "") or "").strip()
+    image_file = st.session_state.get("gorsel")
+    if question:
         try:
-            f, a, b = metinden_soruyu_ayikla(metin)
-            # Girdi widget'ları callback sırasında güncellenebilir.
-            st.session_state.f_in = f.replace("**", "^")
-            st.session_state.a_in = a
-            st.session_state.b_in = b
-            st.session_state.tur = "integral"
-            st.session_state.mesaj = f"✓ Soru yerel olarak ayrıştırıldı: f(x)={f}, sınırlar [{a}, {b}]."
-        except Exception as hata:
-            st.session_state.mesaj = str(hata)
+            f, a, b = local_parse_single_question(question)
+            st.session_state["f_in"] = f
+            st.session_state["a_in"] = a
+            st.session_state["b_in"] = b
+            st.session_state["tur"] = "integral"
+            st.session_state["mesaj"] = f"Soru ayrıştırıldı: f(x)={f}, sınırlar [{a}, {b}]. Girdileri kontrol edin."
+        except Exception as exc:
+            st.session_state["mesaj"] = str(exc)
         return
-
-    if gorsel is not None:
+    if image_file is not None:
         try:
+            from PIL import Image, ImageEnhance, ImageOps
             import pytesseract
-            from PIL import Image
-            import io as _io
-            resim = Image.open(_io.BytesIO(gorsel.getvalue()))
-            metin_ocr = pytesseract.image_to_string(resim, config="--psm 6")
-            f, a, b = metinden_soruyu_ayikla(metin_ocr)
-            st.session_state.f_in = f.replace("**", "^")
-            st.session_state.a_in = a
-            st.session_state.b_in = b
-            st.session_state.tur = "integral"
-            st.session_state.mesaj = f"✓ Görsel yerel OCR ile okundu: f(x)={f}, sınırlar [{a}, {b}]. Sonucu kontrol edin."
+            image = Image.open(io.BytesIO(image_file.getvalue())).convert("RGB")
+            gray = ImageOps.grayscale(image)
+            gray = ImageEnhance.Contrast(gray).enhance(2.0)
+            ocr_text = pytesseract.image_to_string(gray, config="--psm 6", lang="eng")
+            f, a, b = local_parse_single_question(ocr_text)
+            st.session_state["f_in"] = f
+            st.session_state["a_in"] = a
+            st.session_state["b_in"] = b
+            st.session_state["tur"] = "integral"
+            st.session_state["mesaj"] = f"Görsel OCR ile okundu: f(x)={f}, sınırlar [{a}, {b}]. Sonucu kontrol edin."
         except ImportError:
-            st.session_state.mesaj = "Görsel OCR için pytesseract ve bilgisayarda Tesseract OCR kurulmalı. API'siz devam etmek için soruyu metin alanına 'f(x)=x^2+1, a=0, b=2' biçiminde yazın."
-        except Exception as hata:
-            st.session_state.mesaj = f"Görsel otomatik okunamadı: {hata}. f(x), a ve b alanlarını elle doldurabilirsiniz."
+            st.session_state["mesaj"] = "Yerel OCR için Pillow, pytesseract ve sistemde Tesseract gerekir. Gemini API ekranında görseli Gemini'ye de okutabilirsiniz."
+        except Exception as exc:
+            st.session_state["mesaj"] = f"Görsel otomatik okunamadı: {exc}. f(x), a ve b değerlerini elle girin."
+        return
+    st.session_state["mesaj"] = "Soru metni yazın veya görsel yükleyin."
+
+
+def import_gemini_result():
+    """Gemini'den çıkarılan alanları uygun hesaplama ekranına taşır."""
+    data = st.session_state.get("gemini_parsed") or {}
+    mode = data.get("mode", "unknown")
+    expression = str(data.get("function", "") or "").strip()
+    if mode == "rotational":
+        st.session_state["main_section"] = "Dönel Cisim ve STL"
+        if expression:
+            st.session_state["f_in"] = expression
+        if data.get("a"):
+            st.session_state["a_in"] = data["a"]
+        if data.get("b"):
+            st.session_state["b_in"] = data["b"]
+        st.session_state["tur"] = "donel_hacim"
+    elif mode == "single":
+        st.session_state["main_section"] = "Matematik Hesaplama"
+        st.session_state["math_mode"] = "Tek Fonksiyon f(x)"
+        if expression:
+            st.session_state["math_1d_expr"] = expression
+        if data.get("a"):
+            st.session_state["math_1d_a"] = data["a"]
+        if data.get("b"):
+            st.session_state["math_1d_b"] = data["b"]
+    elif mode == "double":
+        st.session_state["main_section"] = "Matematik Hesaplama"
+        st.session_state["math_mode"] = "Çift Değişkenli Fonksiyon f(x,y)"
+        if expression:
+            st.session_state["math_2d_expr"] = expression
+        for source, target in (("x_min", "math_2d_xmin"), ("x_max", "math_2d_xmax"),
+                               ("y_min", "math_2d_ymin"), ("y_max", "math_2d_ymax")):
+            value = data.get(source)
+            if value not in (None, ""):
+                try:
+                    st.session_state[target] = float(value)
+                except (TypeError, ValueError):
+                    pass
+    else:
+        st.session_state["gemini_import_note"] = "Gemini fonksiyon türünü kesin belirleyemedi. Alanları elle kontrol edin."
+        return
+    st.session_state["gemini_import_note"] = "Gemini'nin çıkardığı veriler ilgili hesaplama ekranına aktarıldı. Hesaplamadan önce sınırları kontrol edin."
+
+
+# -----------------------------------------------------------------------------
+# Üst bilgi ve ana menü
+# -----------------------------------------------------------------------------
+st.markdown(
+    """<div style='padding:1.2rem 1.45rem;border:1px solid rgba(110,160,190,.28);border-radius:18px;"
+    "background:linear-gradient(115deg,rgba(20,65,88,.35),rgba(15,28,45,.35));margin-bottom:1rem'>"
+    "<div style='font-size:.75rem;letter-spacing:.16em;font-weight:700;color:#48c9b0'>MATEMATİK • ANALİZ • 3B MODELLEME</div>"
+    "<div style='font-size:2rem;font-weight:800;letter-spacing:-.04em;margin:.3rem 0'>MATH LAB</div>"
+    "<div style='opacity:.82'>Fonksiyonları hesaplayın, görselleştirin, yapay zekâ ile soruları okuyun ve 3B çıktılar üretin.</div></div>""",
+    unsafe_allow_html=True,
+)
+
+with st.sidebar:
+    st.title("MATH LAB")
+    st.caption("Ana menü")
+    section = st.radio(
+        "Bölüm seçin",
+        ["Dönel Cisim ve STL", "Matematik Hesaplama", "Gemini API"],
+        key="main_section",
+        label_visibility="collapsed",
+    )
+    st.divider()
+    with st.expander("Gemini API bağlantısı", expanded=False):
+        active_key = get_gemini_key()
+        if active_key:
+            st.success("API anahtarı bulundu")
+            st.caption("Kaynak: oturum girişi, Streamlit Secrets veya ortam değişkeni")
+        else:
+            st.warning("API anahtarı henüz tanımlanmadı")
+        st.text_input(
+            "Gemini API anahtarı (oturumluk)",
+            type="password",
+            key="gemini_key_input",
+            help="Anahtar yalnızca bu oturumda tutulur. Kalıcı kullanım için Streamlit Cloud Secrets bölümüne GEMINI_API_KEY ekleyin.",
+        )
+        st.caption("Google AI Studio anahtarınızı GitHub'a veya herkese açık koda koymayın.")
+
+# -----------------------------------------------------------------------------
+# SAYFA 1 — DÖNEL CİSİM VE STL (önceki ayrıntılı ekranın korunmuş akışı)
+# -----------------------------------------------------------------------------
+def render_rotational_workspace():
+    st.title("Dönel Cisim Hacmi ve STL Üretimi")
+    st.caption("f(x) eğrisini x ekseni çevresinde döndürün; hacmi, disk yaklaşımını ve dokunsal 3B çıktıları inceleyin.")
+    with st.sidebar:
+        st.header("Dönel cisim girdileri")
+        st.text_input("f(x)", key="f_in", help="Örnek: x, x^2, sqrt(x), sin(x), 2*x+1")
+        ca, cb = st.columns(2)
+        ca.text_input("Alt sınır (a)", key="a_in")
+        cb.text_input("Üst sınır (b)", key="b_in")
+        n_disk = st.number_input("Disk sayısı", min_value=1, max_value=100, value=8, step=1, key="rot_n_disk")
+        c1, c2 = st.columns(2)
+        birim_mm = c1.number_input("Birim (mm)", min_value=0.0, max_value=1000.0, value=10.0, help="0 ise otomatik sığdırılır.", key="rot_birim_mm")
+        sigdir_mm = c2.number_input("Model boyutu (mm)", min_value=20, max_value=250, value=80, key="rot_sigdir_mm")
+        st.divider()
+        st.subheader("Soru girişi / yerel OCR")
+        st.file_uploader("Soru görseli", type=["png", "jpg", "jpeg", "webp"], key="gorsel")
+        st.text_area("Soruyu yazın", key="soru_metni", height=90, placeholder="f(x)=x^2+1, a=0, b=2")
+        st.button("Soruyu oku ve alanlara aktar", on_click=read_question_callback, use_container_width=True)
+        if st.session_state.get("mesaj"):
+            st.info(st.session_state["mesaj"])
+
+    try:
+        s = c.hesapla(st.session_state["f_in"], st.session_state["a_in"], st.session_state["b_in"], int(n_disk))
+        scale, shrunk = c.olcek_bul(s, float(birim_mm), float(sigdir_mm))
+    except Exception as exc:
+        st.error(f"Hesaplama yapılamadı: {exc}")
+        st.info("Örnek başlangıç girdisi: f(x)=x^2+1, a=0, b=2")
         return
 
-    st.session_state.mesaj = "Bir soru yazın veya görsel yükleyin. Ayrıca f(x), a ve b alanlarını doğrudan doldurabilirsiniz."
-
-
-
-# ---------------------------------------------------------------------------
-# ÇALIŞMA ALANI SEÇİMİ
-# ---------------------------------------------------------------------------
-calisma_alani = st.sidebar.radio(
-    "Çalışma alanı",
-    ["Dönel Cisim ve STL", "Fonksiyon Hesaplama"],
-    index=0,
-    key="mathlab_calisma_alani",
-)
-
-if calisma_alani == "Fonksiyon Hesaplama":
-    st.subheader("Fonksiyon Hesaplama")
-    st.caption("İki değişkenli z=f(x,y) fonksiyonları için sembolik türev, çift integral, yüzey alanı ve 3B modelleme.")
-
-    # Sidebar: function, domain, numeric resolution and STL scale.
-    with st.sidebar:
-        st.header("Fonksiyon ayarları")
-        st.text_input(
-            "f(x,y)", key="f2_in",
-            help="Örnek: x^2+y^2, 2*x*y+sin(x), exp(x*y). Çarpma için * kullanabilirsiniz.",
-        )
-        c1, c2 = st.columns(2)
-        with c1:
-            st.number_input("x minimum", value=-3.0, step=0.5, key="x2_min")
-            st.number_input("y minimum", value=-3.0, step=0.5, key="y2_min")
-        with c2:
-            st.number_input("x maksimum", value=3.0, step=0.5, key="x2_max")
-            st.number_input("y maksimum", value=3.0, step=0.5, key="y2_max")
-        st.number_input("Izgara noktası", min_value=25, max_value=101, value=61, step=2, key="n2_nokta")
-        st.number_input("STL ölçeği (mm/birim)", min_value=0.1, max_value=50.0, value=5.0, step=0.5, key="olcek2_stl")
-        hesapla_2b_tiklandi = st.button("Fonksiyonu hesapla", type="primary", use_container_width=True)
-
-    if hesapla_2b_tiklandi or "mathlab_2b_sonuc" not in st.session_state:
-        try:
-            giris2 = {
-                "ifade": st.session_state.f2_in,
-                "xmin": float(st.session_state.x2_min),
-                "xmax": float(st.session_state.x2_max),
-                "ymin": float(st.session_state.y2_min),
-                "ymax": float(st.session_state.y2_max),
-            }
-            sonuc2 = c.hesapla_2b(
-                giris2["ifade"], giris2["xmin"], giris2["xmax"],
-                giris2["ymin"], giris2["ymax"], int(st.session_state.n2_nokta),
-            )
-            st.session_state.mathlab_2b_sonuc = sonuc2
-            st.session_state.mathlab_2b_girdi = giris2
-            st.session_state.mathlab_2b_hata = ""
-        except Exception as hata:
-            st.session_state.mathlab_2b_hata = str(hata)
-
-    if st.session_state.get("mathlab_2b_hata"):
-        st.error(f"Fonksiyon hesaplanamadı: {st.session_state.mathlab_2b_hata}")
-    s2 = st.session_state.get("mathlab_2b_sonuc")
-    if s2 is None:
-        st.info("Fonksiyonu ve x-y aralıklarını sol panelden girip 'Fonksiyonu hesapla' düğmesine basın.")
-        st.stop()
-    if st.session_state.get("mathlab_2b_hata"):
-        st.info("Aşağıda son başarılı hesaplamanın sonuçları gösteriliyor.")
-
-    giris2 = st.session_state.get("mathlab_2b_girdi", {})
-    st.subheader("Sonuç özeti")
+    volume = float(s["hacim_say"])
+    volume_ml = volume * scale ** 3 / 1000
+    show_integral = st.session_state.get("tur") == "integral"
+    st.subheader("Hesaplama sonuçları")
+    if show_integral:
+        st.success(f"Belirli integral / alan: {sp.sstr(s['alan_sem']) if s['alan_sem'] is not None else 'sayısal'} ≈ {s['alan_say']:.5f} birim²")
+        st.caption(f"Aynı profil x ekseni etrafında döndürülürse hacim ≈ {volume:.5f} birim³")
+    else:
+        st.success(f"Dönel cisim hacmi: {sp.sstr(s['hacim_sem']) if s['hacim_sem'] is not None else 'sayısal'} ≈ {volume:.5f} birim³")
+        st.caption(f"Eğri altındaki belirli integral ≈ {s['alan_say']:.5f} birim²")
     m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Pozitif hacim", f"{s2['hacim_pozitif']:.5g} birim³")
-    m2.metric("Negatif hacim", f"{s2['hacim_negatif']:.5g} birim³")
-    m3.metric("Yüzey alanı", f"{s2['yuzey_alani']:.5g} birim²")
-    m4.metric("Net çift integral", f"{s2['integral_isaretli']:.5g}")
+    m1.metric("Hacim", f"{volume:.4f}")
+    disk_error = abs(s["disk_toplam"] - volume) / abs(volume) * 100 if abs(volume) > 1e-12 else 0.0
+    m2.metric(f"{s['n']} disk toplamı", f"{s['disk_toplam']:.4f}", f"fark %{disk_error:.2f}", delta_color="off")
+    m3.metric("Model ölçeği", f"{scale:.2f} mm/birim")
+    m4.metric("Su hacmi benzetimi", f"{volume_ml:.1f} mL")
+    if shrunk:
+        st.warning("Model 250 mm baskı alanına sığması için otomatik küçültüldü.")
 
-    with st.expander("Sembolik çözüm ve hesap ayrıntıları", expanded=True):
-        st.write(f"**Fonksiyon:** `f(x,y) = {giris2.get('ifade', s2['f_metin'])}`")
-        st.write(f"**x aralığı:** [{giris2.get('xmin', -3):g}, {giris2.get('xmax', 3):g}]")
-        st.write(f"**y aralığı:** [{giris2.get('ymin', -3):g}, {giris2.get('ymax', 3):g}]")
-        st.write("**x'e göre kısmi türev:**", f"`{sp.sstr(s2['fx'])}`")
-        st.write("**y'ye göre kısmi türev:**", f"`{sp.sstr(s2['fy'])}`")
-        st.latex(r"V_{net}=\iint_D f(x,y)\,dA")
-        st.latex(r"A=\iint_D\sqrt{1+f_x^2+f_y^2}\,dA")
-        st.caption(f"Sayısal yöntem: bileşik Simpson 1/3 · Izgara: {s2['n_nokta']}×{s2['n_nokta']} · z aralığı: [{s2['min_z']:.5g}, {s2['max_z']:.5g}]")
-        st.info("Pozitif ve negatif hacimler ayrı gösterilir. Net çift integral bu iki bölgenin işaretli farkıdır. Yüzey alanı ızgara üzerinden yaklaşık hesaplanır.")
+    tab3d, tab2d, tabdetail, tabstl = st.tabs(["3B model", "2B profil", "Hesap ayrıntıları", "STL ve Braille çıktıları"])
+    with tab3d:
+        left, right = st.columns([1.5, 1])
+        with left:
+            model_kind = st.radio("3B görünüm", ["Düz cisim", "Diskler"], horizontal=True, key="rot_model_kind")
+            triangles = c.govde_ucgenleri(s, 1.0) if model_kind == "Düz cisim" else c.disk_ucgenleri(s, 1.0, s["dh"] * 0.12)
+            if triangles:
+                points = np.asarray([v for tri in triangles for v in tri], dtype=float)
+                ids = np.arange(len(points)).reshape(-1, 3)
+                fig = go.Figure(go.Mesh3d(x=points[:, 0], y=points[:, 1], z=points[:, 2], i=ids[:, 0], j=ids[:, 1], k=ids[:, 2], color="#3b82f6", opacity=1, flatshading=False))
+                fig.update_layout(height=500, margin=dict(l=0, r=0, t=10, b=0), scene=dict(aspectmode="data", xaxis_title="x", yaxis_title="y", zaxis_title="z"))
+                st.plotly_chart(fig, use_container_width=True, config={"displaylogo": False, "responsive": True})
+            else:
+                st.warning("3B model oluşturulamadı.")
+        with right:
+            st.markdown("**Model özellikleri**")
+            st.write(f"Fonksiyon: `f(x)={s['f_metin']}`")
+            st.write(f"Aralık: [{s['a']:g}, {s['b']:g}]")
+            st.write(f"Maksimum yarıçap: {s['rmax']:.4f}")
+            st.write(f"Disk kalınlığı: {s['dh']:.4f} birim")
+            st.write("Model, üçgen yüzeylerden oluşan kapalı bir katı olarak oluşturulur.")
+    with tab2d:
+        show_disks = st.checkbox("Disk kesitlerini göster", value=True, key="rot_show_disks")
+        fig2 = go.Figure()
+        fig2.add_trace(go.Scatter(x=s["xs"], y=s["r"], name="f(x)", line=dict(color="#2563eb", width=3)))
+        fig2.add_trace(go.Scatter(x=s["xs"], y=-s["r"], name="-f(x)", line=dict(color="#2563eb", dash="dash"), fill="tonexty", fillcolor="rgba(59,130,246,0.12)"))
+        if show_disks:
+            for i, radius in enumerate(s["disk_r"]):
+                x0 = s["a"] + i * s["dh"]
+                fig2.add_shape(type="rect", x0=x0, x1=x0+s["dh"], y0=-radius, y1=radius, line=dict(color="#6366f1"), fillcolor="rgba(99,102,241,0.12)")
+        fig2.update_layout(height=470, margin=dict(l=5, r=5, t=15, b=5), xaxis_title="x", yaxis_title="f(x)")
+        st.plotly_chart(fig2, use_container_width=True)
+    with tabdetail:
+        st.markdown("**Sembolik ifade ve integral ayrıntıları**")
+        st.latex(r"V=\pi\int_a^b [f(x)]^2\,dx")
+        st.write("Hacim integrali:", sp.sstr(s["hacim_sem"]) if s["hacim_sem"] is not None else "Sembolik integral bulunamadı; sayısal sonuç kullanıldı.")
+        st.write("Profil integrali:", sp.sstr(s["alan_sem"]) if s["alan_sem"] is not None else "Sembolik integral bulunamadı; sayısal sonuç kullanıldı.")
+        if s.get("ters_turev") is not None:
+            st.write("Hacim integrandının ters türevi:", sp.sstr(s["ters_turev"]))
+        st.caption("Hacim, Simpson 1/3 yöntemiyle sayısal olarak da doğrulanır. Disk toplamı orta nokta yaklaşımıdır.")
+    with tabstl:
+        st.markdown("**STL dışa aktarma**")
+        files = c.zip_icerigi(s, scale)
+        zip_buffer = io.BytesIO()
+        with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+            for filename, content in files.items():
+                archive.writestr(filename, content)
+            archive.writestr("OKU.txt", f"f(x)={s['f_metin']}\nAralık=[{s['a']:g},{s['b']:g}]\nHacim={volume:.5f} birim3\nÖlçek={scale:.3f} mm/birim\n")
+        safe_name = re.sub(r"[^A-Za-z0-9]+", "_", f"{s['f_metin']}_{s['a']:g}_{s['b']:g}")[:40]
+        st.download_button("Dönel cisim ve dokunsal çıktıları ZIP olarak indir", zip_buffer.getvalue(), file_name=f"mathlab_donel_{safe_name}.zip", mime="application/zip", type="primary")
+        bcols = st.columns(4)
+        for col, (filename, content) in zip(bcols, files.items()):
+            col.caption(filename)
+            col.download_button("STL indir", content, file_name=filename, mime="model/stl", key=f"rot_dl_{filename}")
+        st.subheader("Braille ve dokunsal bilgiler")
+        for line in c.etiket_satirlari(s, scale):
+            st.markdown(f"<span style='font-size:1.5rem;letter-spacing:.12em'>{c.braille_unicode(line)}</span> &nbsp; `{line}`", unsafe_allow_html=True)
+        st.caption("ZIP içinde dönel_cisim, diskler, Braille eksen etiketi ve dokunsal 2B grafik STL dosyaları bulunur.")
 
-    tab_grafik, tab_kontur, tab_stl = st.tabs(["3B yüzey", "Eş yükselti haritası", "STL dışa aktar"])
-    with tab_grafik:
-        fig = go.Figure(go.Surface(
-            x=s2["xv"], y=s2["yv"], z=s2["Z"], colorscale="Viridis",
-            colorbar=dict(title="z"),
-            contours={"z": {"show": True, "usecolormap": True, "project_z": True}},
-        ))
-        fig.update_layout(
-            height=560, margin=dict(l=0, r=0, t=20, b=0),
-            scene=dict(aspectmode="auto", xaxis_title="x", yaxis_title="y", zaxis_title="z=f(x,y)"),
-        )
-        st.plotly_chart(fig, use_container_width=True, config={"displaylogo": False, "responsive": True, "scrollZoom": True})
-        st.caption("Grafiği sürükleyerek döndürebilir, yakınlaştırabilir ve farklı açılardan inceleyebilirsiniz.")
-    with tab_kontur:
-        figc = go.Figure(go.Contour(
-            x=s2["xv"], y=s2["yv"], z=s2["Z"], colorscale="Viridis",
-            contours=dict(showlabels=True), colorbar=dict(title="z"),
-        ))
-        figc.update_layout(height=500, xaxis_title="x", yaxis_title="y", yaxis=dict(scaleanchor="x", scaleratio=1))
-        st.plotly_chart(figc, use_container_width=True, config={"displaylogo": False, "responsive": True})
-        st.caption("Eş yükselti çizgileri aynı z değerine sahip noktaları birleştirir.")
-    with tab_stl:
-        st.subheader("Kapalı 3B yüzey modeli")
-        st.write("STL modeli üst yüzeyi, alt tabanı ve çevre duvarlarını içerir; böylece yalnızca açık bir yüzey değil, kapalı bir katı model elde edilir.")
+
+# -----------------------------------------------------------------------------
+# SAYFA 2 — MATEMATİK HESAPLAMA: TEK / ÇİFT FONKSİYON SEÇİMİ
+# -----------------------------------------------------------------------------
+def render_math_workspace():
+    st.title("Matematik Hesaplama")
+    st.caption("Tek değişkenli f(x) ve çift değişkenli f(x,y) fonksiyonlarını birbirinden bağımsız modlarda çözümleyin.")
+    mode = st.radio(
+        "Fonksiyon türü",
+        ["Tek Fonksiyon f(x)", "Çift Değişkenli Fonksiyon f(x,y)"],
+        horizontal=True,
+        key="math_mode",
+    )
+    st.divider()
+
+    if mode == "Tek Fonksiyon f(x)":
+        st.subheader("Tek Fonksiyon Hesaplama")
+        st.latex(r"f:\mathbb{R}\to\mathbb{R},\qquad f(x)")
+        with st.form("math_single_form"):
+            st.text_input("Fonksiyon f(x)", key="math_1d_expr", help="Örnek: x^3-4*x, sin(x), exp(x), ln(x+2)")
+            a1, b1 = st.columns(2)
+            with a1:
+                st.text_input("Alt sınır (a)", key="math_1d_a")
+            with b1:
+                st.text_input("Üst sınır (b)", key="math_1d_b")
+            submit_single = st.form_submit_button("Tek fonksiyonu hesapla", type="primary", use_container_width=True)
+        if submit_single:
+            try:
+                result = c.hesapla_1b(st.session_state.math_1d_expr, st.session_state.math_1d_a, st.session_state.math_1d_b)
+                st.session_state["math_single_result"] = result
+                st.session_state["math_single_error"] = ""
+            except Exception as exc:
+                st.session_state["math_single_error"] = str(exc)
+        if st.session_state.get("math_single_error"):
+            st.error(st.session_state["math_single_error"])
+        result = st.session_state.get("math_single_result")
+        if result:
+            m1, m2, m3, m4 = st.columns(4)
+            m1.metric("Belirli integral", f"{result['belirli_say']:.6g}")
+            m2.metric("Mutlak alan", f"{result['alan_say']:.6g}")
+            m3.metric("En küçük f(x)", f"{result['min_y']:.5g}")
+            m4.metric("En büyük f(x)", f"{result['max_y']:.5g}")
+            tgraph, tdetails = st.tabs(["Fonksiyon grafiği", "Sembolik hesap ayrıntıları"])
+            with tgraph:
+                curve = go.Figure()
+                curve.add_trace(go.Scatter(x=result["xs"], y=result["ys"], mode="lines", name="f(x)", line=dict(width=3)))
+                curve.add_hline(y=0, line_dash="dash", line_color="gray")
+                curve.update_layout(height=480, xaxis_title="x", yaxis_title="f(x)", margin=dict(l=10, r=10, t=20, b=10))
+                st.plotly_chart(curve, use_container_width=True, config={"displaylogo": False, "responsive": True})
+            with tdetails:
+                st.markdown("**Fonksiyon:**")
+                st.latex("f(x)=" + sp.latex(result["f"]))
+                st.markdown("**Birinci türev:**")
+                st.latex("f'(x)=" + sp.latex(result["turev"]))
+                if result["ters_turev"] is not None:
+                    st.markdown("**Belirsiz integral:**")
+                    st.latex(r"\int f(x)\,dx=" + sp.latex(result["ters_turev"]) + "+C")
+                if result["belirli_sem"] is not None:
+                    st.markdown("**Belirli integral:**")
+                    st.latex(r"\int_a^b f(x)\,dx=" + sp.latex(result["belirli_sem"]))
+                st.caption(f"Aralık: [{result['a']:g}, {result['b']:g}] · Sayısal integral: Simpson 1/3 · {result['n_nokta']} örnek nokta")
+                st.info("Belirli integral işaretlidir. Mutlak alan, eğrinin x ekseninin altında kalan kısımlarını da pozitif alarak hesaplar.")
+        else:
+            st.info("Bir fonksiyon ve aralık girip hesapla düğmesine basın.")
+
+    else:
+        st.subheader("Çift Değişkenli Fonksiyon Hesaplama")
+        st.latex(r"z=f(x,y),\qquad (x,y)\in D")
+        with st.form("math_double_form"):
+            st.text_input("Fonksiyon f(x,y)", key="math_2d_expr", help="Örnek: x^2+y^2, 2*x*y+sin(x), exp(x*y)+cos(y)")
+            r1, r2, r3, r4 = st.columns(4)
+            with r1:
+                st.number_input("x alt", key="math_2d_xmin", step=0.5)
+            with r2:
+                st.number_input("x üst", key="math_2d_xmax", step=0.5)
+            with r3:
+                st.number_input("y alt", key="math_2d_ymin", step=0.5)
+            with r4:
+                st.number_input("y üst", key="math_2d_ymax", step=0.5)
+            opt1, opt2 = st.columns(2)
+            with opt1:
+                st.number_input("Izgara noktası", min_value=25, max_value=151, step=2, key="math_2d_n")
+            with opt2:
+                st.number_input("STL ölçeği (mm/birim)", min_value=0.1, max_value=50.0, step=0.5, key="math_2d_scale")
+            submit_double = st.form_submit_button("Çift değişkenli fonksiyonu hesapla", type="primary", use_container_width=True)
+        if submit_double:
+            try:
+                result = c.hesapla_2b(
+                    st.session_state.math_2d_expr,
+                    float(st.session_state.math_2d_xmin), float(st.session_state.math_2d_xmax),
+                    float(st.session_state.math_2d_ymin), float(st.session_state.math_2d_ymax),
+                    int(st.session_state.math_2d_n),
+                )
+                st.session_state["math_double_result"] = result
+                st.session_state["math_double_error"] = ""
+            except Exception as exc:
+                st.session_state["math_double_error"] = str(exc)
+        if st.session_state.get("math_double_error"):
+            st.error(st.session_state["math_double_error"])
+        result = st.session_state.get("math_double_result")
+        if result:
+            m1, m2, m3, m4 = st.columns(4)
+            m1.metric("Net çift integral", f"{result['integral_isaretli']:.6g}")
+            m2.metric("Pozitif hacim", f"{result['hacim_pozitif']:.6g}")
+            m3.metric("Negatif hacim", f"{result['hacim_negatif']:.6g}")
+            m4.metric("Yüzey alanı (yaklaşık)", f"{result['yuzey_alani']:.6g}")
+            with st.expander("Kısmi türev ve matematiksel ayrıntılar", expanded=True):
+                st.latex("f_x(x,y)=" + sp.latex(result["fx"]))
+                st.latex("f_y(x,y)=" + sp.latex(result["fy"]))
+                st.latex(r"\iint_D f(x,y)\,dA=" + f"{result['integral_isaretli']:.8g}")
+                st.latex(r"A=\iint_D\sqrt{1+f_x^2+f_y^2}\,dA")
+                st.caption(f"Sayısal yöntem: bileşik Simpson 1/3 · Izgara: {result['n_nokta']}×{result['n_nokta']}")
+                st.info("Pozitif ve negatif hacimler ayrı hesaplanır. Yüzey alanı ve çift integral, verilen dikdörtgen bölgede sayısal olarak yaklaşık hesaplanır.")
+            t_surface, t_contour, t_export = st.tabs(["3B yüzey", "Eş yükselti haritası", "STL dışa aktar"])
+            with t_surface:
+                surface = go.Figure(go.Surface(x=result["xv"], y=result["yv"], z=result["Z"], colorscale="Viridis", colorbar=dict(title="z"), contours={"z": {"show": True, "usecolormap": True, "project_z": True}}))
+                surface.update_layout(height=560, margin=dict(l=0, r=0, t=10, b=0), scene=dict(aspectmode="auto", xaxis_title="x", yaxis_title="y", zaxis_title="z=f(x,y)"))
+                st.plotly_chart(surface, use_container_width=True, config={"displaylogo": False, "responsive": True, "scrollZoom": True})
+            with t_contour:
+                contour = go.Figure(go.Contour(x=result["xv"], y=result["yv"], z=result["Z"], colorscale="Viridis", contours=dict(showlabels=True)))
+                contour.update_layout(height=500, xaxis_title="x", yaxis_title="y", yaxis=dict(scaleanchor="x", scaleratio=1))
+                st.plotly_chart(contour, use_container_width=True)
+            with t_export:
+                try:
+                    triangles = c.yuzey_stl_ucgenleri_2b(result, float(st.session_state.math_2d_scale))
+                    stl_data = c.stl_bayt(triangles)
+                    st.download_button("İki değişkenli yüzeyi STL olarak indir", stl_data, file_name="mathlab_fxy_yuzey.stl", mime="model/stl", type="primary")
+                    xmet, ymet = st.columns(2)
+                    xmet.metric("Üçgen sayısı", f"{len(triangles):,}")
+                    ymet.metric("STL dosya boyutu", f"{len(stl_data)/1024:.1f} KB")
+                    st.warning("STL dosyasını baskıdan önce dilimleyicide açıp ölçüleri ve yüzey bütünlüğünü kontrol edin.")
+                except Exception as exc:
+                    st.error(f"STL üretilemedi: {exc}")
+        else:
+            st.info("f(x,y) ifadesini ve x-y aralıklarını girip hesaplama düğmesine basın.")
+
+
+# -----------------------------------------------------------------------------
+# SAYFA 3 — GEMINI API / GÖRSEL VE METİN SORUSU ÇÖZÜMLEME
+# -----------------------------------------------------------------------------
+def render_gemini_workspace():
+    st.title("Gemini API")
+    st.caption("Google Gemini, matematik sorusundan fonksiyon türünü ve sınırları çıkarır. Son hesaplamayı Math Lab'in SymPy motoru yapar.")
+    key = get_gemini_key()
+    model = st.text_input("Gemini model", key="gemini_model", help="Varsayılan model: gemini-3.8-flash")
+    api_left, api_right = st.columns([1, 2])
+    with api_left:
+        if key:
+            st.success("API anahtarı tanımlı")
+        else:
+            st.warning("API anahtarı eksik")
+    with api_right:
+        st.caption("Kalıcı anahtar için Streamlit Cloud → App settings → Secrets alanında GEMINI_API_KEY tanımlanmalıdır.")
+
+    if st.button("Gemini bağlantısını test et", type="secondary", disabled=not bool(key)):
         try:
-            tris2 = c.yuzey_stl_ucgenleri_2b(s2, float(st.session_state.olcek2_stl))
-            stl2 = c.stl_bayt(tris2)
-            st.download_button(
-                "İki değişkenli yüzeyi STL olarak indir",
-                data=stl2, file_name="mathlab_iki_degiskenli_yuzey.stl",
-                mime="model/stl", type="primary",
-            )
-            a2, b2 = st.columns(2)
-            a2.metric("Üçgen sayısı", f"{len(tris2):,}")
-            b2.metric("STL boyutu", f"{len(stl2)/1024:.1f} KB")
-            st.warning("Baskıdan önce STL dosyasını dilimleyicide açıp ölçüleri ve destek ihtiyacını kontrol edin. Ölçek x, y ve z boyutlarına birlikte uygulanır.")
-        except Exception as hata:
-            st.error(f"STL oluşturulamadı: {hata}")
+            with st.spinner("Gemini bağlantısı kontrol ediliyor..."):
+                response_text = gemini.test_connection(key, model)
+            st.success(f"Gemini bağlantısı başarılı. Yanıt: {response_text[:200]}")
+        except Exception as exc:
+            st.error(f"Gemini bağlantı testi başarısız: {exc}")
 
-    st.stop()
+    st.divider()
+    st.subheader("Fotoğraf veya metinden matematik verisi çıkar")
+    with st.form("gemini_question_form"):
+        question = st.text_area("Matematik sorusu", key="gemini_question", height=130, placeholder="Örnek: f(x,y)=x^2+y^2 fonksiyonunu x ve y -3 ile 3 arasında inceleyin.")
+        image_file = st.file_uploader("Soru fotoğrafı (isteğe bağlı)", type=["png", "jpg", "jpeg", "webp"], key="gemini_image_upload")
+        submitted = st.form_submit_button("Gemini ile soruyu analiz et", type="primary", use_container_width=True)
+    if submitted:
+        if not key:
+            st.error("Önce sol menüdeki Gemini API bağlantısı alanına anahtar girin veya Streamlit Secrets'e GEMINI_API_KEY ekleyin.")
+        else:
+            image_bytes = image_file.getvalue() if image_file is not None else None
+            image_mime = getattr(image_file, "type", None) if image_file is not None else None
+            try:
+                with st.spinner("Gemini soru metnini ve görseli inceliyor..."):
+                    parsed = gemini.analyze_question(key, question, image_bytes, image_mime, model)
+                st.session_state["gemini_parsed"] = parsed
+                st.success("Soru alanları çıkarıldı. Matematiksel sonuçlar aktarım sonrası Math Lab motorunda hesaplanır.")
+            except Exception as exc:
+                st.error(f"Gemini soruyu analiz edemedi: {exc}")
+    parsed = st.session_state.get("gemini_parsed")
+    if parsed:
+        st.subheader("Gemini'nin çıkardığı alanlar")
+        c1, c2 = st.columns([1, 1])
+        with c1:
+            st.json(parsed)
+        with c2:
+            mode_label = {"single": "Tek fonksiyon f(x)", "double": "Çift değişkenli f(x,y)", "rotational": "Dönel cisim ve STL", "unknown": "Belirsiz"}.get(parsed.get("mode"), "Belirsiz")
+            st.metric("Algılanan soru türü", mode_label)
+            st.write("**Fonksiyon:**", parsed.get("function") or "Bulunamadı")
+            st.write("**İşlem:**", parsed.get("task") or "Belirlenemedi")
+            st.write("**Not:**", parsed.get("notes") or "Yok")
+        if parsed.get("mode") in {"single", "double", "rotational"}:
+            st.button("Çıkarılan verileri ilgili hesaplama bölümüne aktar", type="primary", on_click=import_gemini_result)
+            if st.session_state.get("gemini_import_note"):
+                st.info(st.session_state["gemini_import_note"])
+        else:
+            st.warning("Fonksiyon türü belirsiz. Soruyu daha açık yazın veya daha net bir görsel yükleyin.")
+    with st.expander("API anahtarı nasıl tanımlanır?", expanded=not bool(key)):
+        st.markdown(
+            """Streamlit Cloud'da uygulamanın **Settings → Secrets** alanına şu satırı ekleyin:
 
+```toml
+GEMINI_API_KEY = \"Google AI Studio anahtarınız\"
+```
 
-# ---------------------------------------------------------------------------
-# KENAR ÇUBUĞU
-# ---------------------------------------------------------------------------
-if calisma_alani == "Dönel Cisim ve STL":
-    st.subheader("Dönel Cisim Hacmi → Sembolik Hesap + 3B Baskı (STL)")
-    st.caption("V = π∫ f(x)² dx — değerleri girin, sonuç anında görünür.")
-    with st.sidebar:
-        st.header("Girdiler")
-        st.text_input(
-            "f(x)",
-            key="f_in",
-            help="Örnek: x, x^2, sqrt(x), sin(x), 2*x+1",
+Kaydedince uygulamayı yeniden başlatın. Anahtarı GitHub dosyalarına, README'ye veya herkese açık koda yazmayın. Sol menüdeki parola kutusu yalnızca geçerli oturum için geçici giriş sağlar."""
         )
-        k1, k2 = st.columns(2)
-        k1.text_input("a", key="a_in")
-        k2.text_input("b", key="b_in", help="pi yazabilirsiniz")
-        n_disk = st.number_input("Disk sayısı (n)", min_value=1, max_value=60, value=6, step=1)
-        birim_mm = st.number_input(
-            "1 birim = … mm (0 = sığdır)",
-            min_value=0.0,
-            max_value=1000.0,
-            value=10.0,
-        )
-        sigdir_mm = st.number_input(
-            "Sığdırma boyutu (mm)",
-            min_value=20,
-            max_value=250,
-            value=80,
-        )
-        st.divider()
-        st.subheader("📷 Soruyu yerel olarak oku (API gerekmez)")
-        st.file_uploader(
-            "Soru görseli (isteğe bağlı OCR)",
-            type=["png", "jpg", "jpeg", "webp", "gif"],
-            key="gorsel",
-        )
-        st.text_area(
-            "Soruyu yazın",
-            key="soru_metni",
-            height=100,
-            placeholder="f(x)=x^2+1, a=0, b=2  veya  ∫_0^2 (x^2+1) dx",
-        )
-        st.button(
-            "Soruyu oku → hesapla",
-            on_click=oku_tiklandi,
-            type="primary",
-        )
-    
-        if st.session_state.get("gorsel") is not None:
-            st.image(st.session_state.gorsel, caption="Yüklenen görsel")
-        if st.session_state.get("mesaj"):
-            st.info(st.session_state.mesaj)
-
-# ---------------------------------------------------------------------------
-# HESAPLAMA
-# ---------------------------------------------------------------------------
-try:
-    s = c.hesapla(
-        st.session_state.f_in,
-        st.session_state.a_in,
-        st.session_state.b_in,
-        int(n_disk),
-    )
-    olcek, kucultuldu = c.olcek_bul(s, birim_mm, sigdir_mm)
-except Exception as hata:
-    st.error(f"Hesaplanamadı: {hata}")
-    st.stop()
-
-V = float(s["hacim_say"])
-V_mL = V * olcek**3 / 1000
-integral_sorusu = st.session_state.tur == "integral"
 
 
-# ---------------------------------------------------------------------------
-# CEVAP KUTUSU
-# ---------------------------------------------------------------------------
-def yaz(sem, sayi):
-    return (
-        f"{sp.pretty(sem, use_unicode=True)} ≈ "
-        if sem is not None
-        else ""
-    ) + f"{sayi:.4f}"
-
-
-if integral_sorusu:
-    st.success(
-        f"**Sorunun cevabı:** ∫ f(x) dx = "
-        f"{yaz(s['alan_sem'], s['alan_say'])} birim²"
-    )
-    st.caption(
-        f"Eğri x-ekseni etrafında dönerse V = "
-        f"{yaz(s['hacim_sem'], V)} birim³"
-    )
+# -----------------------------------------------------------------------------
+# Ana sayfa yönlendirme
+# -----------------------------------------------------------------------------
+if section == "Dönel Cisim ve STL":
+    render_rotational_workspace()
+elif section == "Matematik Hesaplama":
+    render_math_workspace()
 else:
-    st.success(
-        f"**Sorunun cevabı:** V = {yaz(s['hacim_sem'], V)} birim³"
-    )
-    st.caption(
-        f"Eğri altındaki alan ∫ f(x) dx = "
-        f"{yaz(s['alan_sem'], s['alan_say'])}"
-    )
-
-if s.get("ters_turev") is not None:
-    st.caption(f"Ters türev: F(x) = {s['ters_turev']} → F(b) − F(a)")
-
-m1, m2, m3, m4 = st.columns(4)
-m1.metric("Hacim (sayısal)", f"{V:.4f}")
-
-if abs(V) > 1e-12:
-    hata_yuzdesi = abs(s["disk_toplam"] - V) / abs(V) * 100
-    hata_metni = f"hata %{hata_yuzdesi:.2f}"
-else:
-    hata_metni = "hacim sıfır"
-
-m2.metric(
-    f"{s['n']} disk toplamı",
-    f"{s['disk_toplam']:.4f}",
-    hata_metni,
-    delta_color="off",
-)
-m3.metric("Ölçek", f"1 birim = {olcek:.2f} mm")
-m4.metric("Su testi (dolu kap)", f"{V_mL:.1f} mL")
-
-if kucultuldu:
-    st.caption("Model 250 mm baskı alanına sığsın diye otomatik küçültüldü.")
-
-
-# ---------------------------------------------------------------------------
-# 3B ÖNİZLEME + 2B GRAFİK
-# ---------------------------------------------------------------------------
-sol, sag = st.columns(2)
-
-with sol:
-    st.subheader("3B model")
-    mod = st.radio("Görünüm", ["Düz cisim", "Diskler"], horizontal=True)
-    if mod == "Düz cisim":
-        ucgenler = c.govde_ucgenleri(s, 1)
-    else:
-        ucgenler = c.disk_ucgenleri(s, 1, s["dh"] * 0.12)
-
-    if ucgenler:
-        P = np.asarray([v for ucgen in ucgenler for v in ucgen], dtype=float)
-        I = np.arange(len(P)).reshape(-1, 3)
-        fig3 = go.Figure(
-            go.Mesh3d(
-                x=P[:, 0],
-                y=P[:, 1],
-                z=P[:, 2],
-                i=I[:, 0],
-                j=I[:, 1],
-                k=I[:, 2],
-                color="#3b82f6",
-                flatshading=False,
-                opacity=1,
-            )
-        )
-        fig3.add_trace(
-            go.Scatter3d(
-                x=[s["a"], s["b"]],
-                y=[0, 0],
-                z=[0, 0],
-                mode="lines",
-                line=dict(color="orange", width=6),
-                name="eksen",
-            )
-        )
-        fig3.update_layout(
-            scene=dict(aspectmode="data"),
-            margin=dict(l=0, r=0, t=0, b=0),
-            height=420,
-        )
-        st.plotly_chart(fig3, use_container_width=True)
-    else:
-        st.warning("3B model için üçgen oluşturulamadı.")
-
-with sag:
-    st.subheader("2B grafik")
-    goster = st.checkbox("Disk kesitlerini göster", True)
-    fig2 = go.Figure()
-    fig2.add_trace(
-        go.Scatter(
-            x=s["xs"],
-            y=s["r"],
-            name="f(x)",
-            line=dict(color="#2563eb", width=3),
-        )
-    )
-    fig2.add_trace(
-        go.Scatter(
-            x=s["xs"],
-            y=-s["r"],
-            name="−f(x)",
-            line=dict(color="#2563eb", dash="dash"),
-            fill="tonexty",
-            fillcolor="rgba(59,130,246,0.12)",
-        )
-    )
-
-    if goster:
-        for k, rr in enumerate(s["disk_r"]):
-            x0 = s["a"] + k * s["dh"]
-            fig2.add_shape(
-                type="rect",
-                x0=x0,
-                x1=x0 + s["dh"],
-                y0=-rr,
-                y1=rr,
-                line=dict(color="#6366f1"),
-                fillcolor="rgba(99,102,241,0.12)",
-            )
-
-    fig2.update_layout(
-        height=420,
-        margin=dict(l=10, r=10, t=10, b=10),
-        xaxis_title="x",
-        yaxis_title="y",
-    )
-    st.plotly_chart(fig2, use_container_width=True)
-
-
-# ---------------------------------------------------------------------------
-# BRAILLE ETİKET + İNDİRME
-# ---------------------------------------------------------------------------
-st.subheader("Braille etiket")
-for satir in c.etiket_satirlari(s, olcek):
-    st.markdown(
-        f"<span style='font-size:1.6rem;letter-spacing:.12em'>"
-        f"{c.braille_unicode(satir)}</span> &nbsp; `{satir}`",
-        unsafe_allow_html=True,
-    )
-
-dosyalar = c.zip_icerigi(s, olcek)
-tampon = io.BytesIO()
-with zipfile.ZipFile(tampon, "w", zipfile.ZIP_DEFLATED) as z:
-    for ad, veri in dosyalar.items():
-        z.writestr(ad, veri)
-
-    z.writestr(
-        "OKU.txt",
-        f"f(x)={s['f_metin']}, [{s['a']:g}, {s['b']:g}]\n"
-        f"V={V:.4f} birim3\n"
-        f"Olcek: 1 birim = {olcek:.3f} mm\n"
-        f"Beklenen su hacmi: {V_mL:.1f} mL\n"
-        "STL birimi mm.",
-    )
-
-ad = re.sub(
-    r"[^A-Za-z0-9]+",
-    "_",
-    f"{s['f_metin']}_{s['a']:g}_{s['b']:g}",
-)[:40]
-
-st.download_button(
-    "⬇ STL dosyalarını indir (.zip)",
-    tampon.getvalue(),
-    file_name=f"donel_{ad}.zip",
-    mime="application/zip",
-    type="primary",
-)
-st.caption(
-    "ZIP: donel_cisim.stl (düz cisim), diskler.stl, "
-    "etiket_eksen.stl (Braille + kabartma eksen), "
-    "grafik_2d.stl (dokunsal grafik plakası)."
-)
+    render_gemini_workspace()

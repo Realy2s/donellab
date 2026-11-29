@@ -532,3 +532,136 @@ def zip_icerigi(s, olcek):
         "etiket_eksen.stl": stl_bayt(etiket_eksen_plakasi(s, olcek)),
         "grafik_2d.stl": stl_bayt(grafik2d_plakasi(s, olcek)),
     }
+
+# --------------------------------------------------------------------------
+# 1B. TEK DEĞİŞKENLİ FONKSİYON HESAPLAMA (güvenli AST ayrıştırma)
+# --------------------------------------------------------------------------
+x1 = sp.Symbol("x")
+_1B_FONKSIYONLAR = {
+    "sin": sp.sin, "cos": sp.cos, "tan": sp.tan,
+    "asin": sp.asin, "acos": sp.acos, "atan": sp.atan,
+    "sinh": sp.sinh, "cosh": sp.cosh, "tanh": sp.tanh,
+    "sqrt": sp.sqrt, "exp": sp.exp, "ln": sp.log,
+    "log": sp.log, "abs": sp.Abs,
+}
+
+
+def _ast_1b_cevir(node):
+    if isinstance(node, ast.Expression):
+        return _ast_1b_cevir(node.body)
+    if isinstance(node, ast.Constant):
+        if isinstance(node.value, bool) or not isinstance(node.value, (int, float)):
+            raise ValueError("Yalnızca sayısal sabitler kullanılabilir.")
+        return sp.sympify(node.value)
+    if isinstance(node, ast.Name):
+        if node.id == "x":
+            return x1
+        if node.id == "pi":
+            return sp.pi
+        if node.id == "e":
+            return sp.E
+        if node.id in _1B_FONKSIYONLAR:
+            return _1B_FONKSIYONLAR[node.id]
+        raise ValueError(f"İzin verilmeyen isim: {node.id}")
+    if isinstance(node, ast.BinOp):
+        a = _ast_1b_cevir(node.left)
+        b = _ast_1b_cevir(node.right)
+        ops = {
+            ast.Add: lambda: a + b,
+            ast.Sub: lambda: a - b,
+            ast.Mult: lambda: a * b,
+            ast.Div: lambda: a / b,
+            ast.Pow: lambda: a ** b,
+        }
+        for typ, fn in ops.items():
+            if isinstance(node.op, typ):
+                return fn()
+        raise ValueError("Yalnızca +, -, *, / ve üs işlemleri desteklenir.")
+    if isinstance(node, ast.UnaryOp):
+        val = _ast_1b_cevir(node.operand)
+        if isinstance(node.op, ast.UAdd):
+            return val
+        if isinstance(node.op, ast.USub):
+            return -val
+        raise ValueError("Bu tekli işlem desteklenmiyor.")
+    if isinstance(node, ast.Call):
+        if not isinstance(node.func, ast.Name) or node.func.id not in _1B_FONKSIYONLAR:
+            raise ValueError("Yalnızca izin verilen matematik fonksiyonları kullanılabilir.")
+        if node.keywords or len(node.args) != 1:
+            raise ValueError("Fonksiyonlar tek bir matematiksel girdi almalıdır.")
+        return _1B_FONKSIYONLAR[node.func.id](_ast_1b_cevir(node.args[0]))
+    raise ValueError("İfade desteklenmeyen bir sözdizimi içeriyor.")
+
+
+def ifade_oku_1b(metin):
+    """Tek değişkenli matematik ifadesini eval kullanmadan SymPy'ye dönüştürür."""
+    if not isinstance(metin, str) or not metin.strip():
+        raise ValueError("Lütfen f(x) fonksiyonunu girin.")
+    ifade = metin.strip().replace("π", "pi").replace("²", "^2").replace("³", "^3")
+    ifade = ifade.replace("−", "-").replace("×", "*").replace("·", "*").replace("÷", "/")
+    ifade = re.sub(r"^\s*f\s*\(\s*x\s*\)\s*=", "", ifade, flags=re.I)
+    ifade = ifade.replace("^", "**")
+    ifade = re.sub(r"(?<=[0-9])(?=x)", "*", ifade)
+    ifade = re.sub(r"(?<=x)(?=x)", "*", ifade)
+    ifade = re.sub(r"(?<=[x0-9])(?=\()", "*", ifade)
+    ifade = re.sub(r"(?<=\))(?=[0-9x(])", "*", ifade)
+    if len(ifade) > 400:
+        raise ValueError("Fonksiyon ifadesi çok uzun.")
+    try:
+        sonuc = _ast_1b_cevir(ast.parse(ifade, mode="eval"))
+    except (SyntaxError, TypeError) as hata:
+        raise ValueError("Fonksiyon okunamadı. Örnek: x^2+3*x+1 veya sin(x).") from hata
+    if not isinstance(sonuc, sp.Expr) or sonuc.free_symbols - {x1}:
+        raise ValueError("Fonksiyonda yalnızca x değişkeni kullanılabilir.")
+    return sonuc
+
+
+def hesapla_1b(f_metin, a_metin, b_metin, n_nokta=1001):
+    """f(x) için türev, ters türev, belirli integral, alan ve grafik verisi."""
+    f = ifade_oku_1b(f_metin)
+    try:
+        a = float(sayi_oku(a_metin))
+        b = float(sayi_oku(b_metin))
+    except Exception as hata:
+        raise ValueError("Alt ve üst sınırlar sayı veya pi içeren ifade olmalı.") from hata
+    if not np.isfinite(a) or not np.isfinite(b) or not b > a:
+        raise ValueError("Üst sınır, alt sınırdan büyük ve sonlu olmalı.")
+    n_nokta = int(max(101, min(5001, n_nokta)))
+    if n_nokta % 2 == 0:
+        n_nokta += 1
+    turev = sp.simplify(sp.diff(f, x1))
+    ters_turev = sp.integrate(f, x1)
+    belirli_sem = sp.simplify(sp.integrate(f, (x1, a, b)))
+    fn = sp.lambdify(x1, f, modules=["numpy"])
+    xs = np.linspace(a, b, n_nokta)
+    try:
+        ys = np.asarray(fn(xs), dtype=float)
+        ys = np.broadcast_to(ys, xs.shape).copy()
+    except Exception as hata:
+        raise ValueError(f"Fonksiyon bu aralıkta sayısal hesaplanamadı: {hata}") from hata
+    if not np.all(np.isfinite(ys)):
+        raise ValueError("Fonksiyon seçilen aralığın tamamında tanımlı ve sonlu olmalı.")
+    h = (b - a) / (n_nokta - 1)
+    agirlik = np.ones(n_nokta, dtype=float)
+    agirlik[1:-1:2] = 4.0
+    agirlik[2:-1:2] = 2.0
+    integral_say = float(h * np.sum(agirlik * ys) / 3.0)
+    alan_say = float(h * np.sum(agirlik * np.abs(ys)) / 3.0)
+    try:
+        belirli_float = float(sp.N(belirli_sem))
+        if not np.isfinite(belirli_float):
+            belirli_float = integral_say
+    except Exception:
+        belirli_float = integral_say
+    if belirli_sem.has(sp.Integral) or belirli_sem.has(sp.nan) or belirli_sem.has(sp.zoo):
+        belirli_sem = None
+    if ters_turev.has(sp.Integral) or ters_turev.has(sp.nan) or ters_turev.has(sp.zoo):
+        ters_turev = None
+    return {
+        "f": f, "f_metin": f_metin, "turev": turev,
+        "ters_turev": ters_turev, "belirli_sem": belirli_sem,
+        "belirli_say": belirli_float, "alan_say": alan_say,
+        "xs": xs, "ys": ys, "a": a, "b": b,
+        "min_y": float(np.min(ys)), "max_y": float(np.max(ys)),
+        "n_nokta": n_nokta,
+    }
