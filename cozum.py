@@ -121,6 +121,13 @@ def ifade_oku_2b(metin):
     ifade = ifade.replace("^", "**").replace("−", "-").replace("×", "*").replace("·", "*")
     ifade = ifade.replace("÷", "/")
     ifade = re.sub(r"^\s*f\s*\(\s*x\s*,\s*y\s*\)\s*=", "", ifade, flags=re.I)
+    if len(ifade) > 400:
+        raise ValueError("Fonksiyon ifadesi çok uzun. Daha kısa bir ifade girin.")
+    # Temel örtük çarpma desteği: 2x, 3xy, xy, x(...), 2(...), (...)(...)
+    ifade = re.sub(r"(?<=[0-9])(?=[xy])", "*", ifade)
+    ifade = re.sub(r"(?<=[xy])(?=[xy])", "*", ifade)
+    ifade = re.sub(r"(?<=[xy0-9])(?=\()", "*", ifade)
+    ifade = re.sub(r"(?<=\))(?=[0-9xy(])", "*", ifade)
     try:
         agac = ast.parse(ifade, mode="eval")
         sonuc = _ast_2b_cevir(agac)
@@ -190,12 +197,18 @@ def hesapla_2b(f_metin, x_min, x_max, y_min, y_max, n_nokta=61):
     integral_isaretli = float(simpson_1d(integral_y, xv, axis=0))
     alan_y = simpson_1d(alan_ogesi, yv, axis=0)
     yuzey_alani = float(simpson_1d(alan_y, xv, axis=0))
+    # İşaretli integral ile geometrik pozitif/negatif hacimleri birbirinden ayır.
+    pozitif_y = simpson_1d(np.maximum(Z, 0.0), yv, axis=0)
+    negatif_y = simpson_1d(np.maximum(-Z, 0.0), yv, axis=0)
+    hacim_pozitif = float(simpson_1d(pozitif_y, xv, axis=0))
+    hacim_negatif = float(simpson_1d(negatif_y, xv, axis=0))
 
     return {
         "f": f, "f_metin": f_metin, "fx": fx, "fy": fy,
         "xv": xv, "yv": yv, "X": X, "Y": Y, "Z": Z,
         "min_z": float(np.min(Z)), "max_z": float(np.max(Z)),
         "integral_isaretli": integral_isaretli,
+        "hacim_pozitif": hacim_pozitif, "hacim_negatif": hacim_negatif,
         "yuzey_alani": yuzey_alani,
         "n_nokta": n_nokta,
     }

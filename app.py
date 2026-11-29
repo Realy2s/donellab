@@ -17,9 +17,9 @@ import sympy as sp
 import cozum as c
 
 
-st.set_page_config(page_title="Math Lab", layout="wide")
-st.title("Math Lab | Matematiksel Analiz ve 3B Modelleme")
-st.caption("Tek ve iki değişkenli fonksiyonları analiz edin, görselleştirin ve 3B çıktıya dönüştürün.")
+st.set_page_config(page_title="Math Lab | Matematik Atölyesi", layout="wide")
+st.title("Math Lab")
+st.caption("Matematiksel fonksiyon analizi, dönel cisim modelleme ve dokunsal 3B çıktı platformu.")
 
 # ---------------------------------------------------------------------------
 # Başlangıç değerleri
@@ -30,8 +30,6 @@ for anahtar, ilk in {
     "b_in": "3",
     "tur": "",
     "mesaj": "",
-    "fonksiyon_modu": "Tek değişkenli f(x)",
-    "f2_in": "x^2+y^2",
 }.items():
     st.session_state.setdefault(anahtar, ilk)
 
@@ -115,38 +113,136 @@ def oku_tiklandi():
     st.session_state.mesaj = "Bir soru yazın veya görsel yükleyin. Ayrıca f(x), a ve b alanlarını doğrudan doldurabilirsiniz."
 
 
+
+# ---------------------------------------------------------------------------
+# ÇALIŞMA ALANI SEÇİMİ
+# ---------------------------------------------------------------------------
+calisma_alani = st.sidebar.radio(
+    "Çalışma alanı",
+    ["Dönel Cisim ve STL", "Fonksiyon Hesaplama"],
+    index=0,
+    key="mathlab_calisma_alani",
+)
+
+if calisma_alani == "Fonksiyon Hesaplama":
+    st.subheader("Fonksiyon Hesaplama")
+    st.caption("İki değişkenli z=f(x,y) fonksiyonları için sembolik türev, çift integral, yüzey alanı ve 3B modelleme.")
+
+    # Sidebar: function, domain, numeric resolution and STL scale.
+    with st.sidebar:
+        st.header("Fonksiyon ayarları")
+        st.text_input(
+            "f(x,y)", key="f2_in",
+            help="Örnek: x^2+y^2, 2*x*y+sin(x), exp(x*y). Çarpma için * kullanabilirsiniz.",
+        )
+        c1, c2 = st.columns(2)
+        with c1:
+            st.number_input("x minimum", value=-3.0, step=0.5, key="x2_min")
+            st.number_input("y minimum", value=-3.0, step=0.5, key="y2_min")
+        with c2:
+            st.number_input("x maksimum", value=3.0, step=0.5, key="x2_max")
+            st.number_input("y maksimum", value=3.0, step=0.5, key="y2_max")
+        st.number_input("Izgara noktası", min_value=25, max_value=101, value=61, step=2, key="n2_nokta")
+        st.number_input("STL ölçeği (mm/birim)", min_value=0.1, max_value=50.0, value=5.0, step=0.5, key="olcek2_stl")
+        hesapla_2b_tiklandi = st.button("Fonksiyonu hesapla", type="primary", use_container_width=True)
+
+    if hesapla_2b_tiklandi or "mathlab_2b_sonuc" not in st.session_state:
+        try:
+            giris2 = {
+                "ifade": st.session_state.f2_in,
+                "xmin": float(st.session_state.x2_min),
+                "xmax": float(st.session_state.x2_max),
+                "ymin": float(st.session_state.y2_min),
+                "ymax": float(st.session_state.y2_max),
+            }
+            sonuc2 = c.hesapla_2b(
+                giris2["ifade"], giris2["xmin"], giris2["xmax"],
+                giris2["ymin"], giris2["ymax"], int(st.session_state.n2_nokta),
+            )
+            st.session_state.mathlab_2b_sonuc = sonuc2
+            st.session_state.mathlab_2b_girdi = giris2
+            st.session_state.mathlab_2b_hata = ""
+        except Exception as hata:
+            st.session_state.mathlab_2b_hata = str(hata)
+
+    if st.session_state.get("mathlab_2b_hata"):
+        st.error(f"Fonksiyon hesaplanamadı: {st.session_state.mathlab_2b_hata}")
+    s2 = st.session_state.get("mathlab_2b_sonuc")
+    if s2 is None:
+        st.info("Fonksiyonu ve x-y aralıklarını sol panelden girip 'Fonksiyonu hesapla' düğmesine basın.")
+        st.stop()
+    if st.session_state.get("mathlab_2b_hata"):
+        st.info("Aşağıda son başarılı hesaplamanın sonuçları gösteriliyor.")
+
+    giris2 = st.session_state.get("mathlab_2b_girdi", {})
+    st.subheader("Sonuç özeti")
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Pozitif hacim", f"{s2['hacim_pozitif']:.5g} birim³")
+    m2.metric("Negatif hacim", f"{s2['hacim_negatif']:.5g} birim³")
+    m3.metric("Yüzey alanı", f"{s2['yuzey_alani']:.5g} birim²")
+    m4.metric("Net çift integral", f"{s2['integral_isaretli']:.5g}")
+
+    with st.expander("Sembolik çözüm ve hesap ayrıntıları", expanded=True):
+        st.write(f"**Fonksiyon:** `f(x,y) = {giris2.get('ifade', s2['f_metin'])}`")
+        st.write(f"**x aralığı:** [{giris2.get('xmin', -3):g}, {giris2.get('xmax', 3):g}]")
+        st.write(f"**y aralığı:** [{giris2.get('ymin', -3):g}, {giris2.get('ymax', 3):g}]")
+        st.write("**x'e göre kısmi türev:**", f"`{sp.sstr(s2['fx'])}`")
+        st.write("**y'ye göre kısmi türev:**", f"`{sp.sstr(s2['fy'])}`")
+        st.latex(r"V_{net}=\iint_D f(x,y)\,dA")
+        st.latex(r"A=\iint_D\sqrt{1+f_x^2+f_y^2}\,dA")
+        st.caption(f"Sayısal yöntem: bileşik Simpson 1/3 · Izgara: {s2['n_nokta']}×{s2['n_nokta']} · z aralığı: [{s2['min_z']:.5g}, {s2['max_z']:.5g}]")
+        st.info("Pozitif ve negatif hacimler ayrı gösterilir. Net çift integral bu iki bölgenin işaretli farkıdır. Yüzey alanı ızgara üzerinden yaklaşık hesaplanır.")
+
+    tab_grafik, tab_kontur, tab_stl = st.tabs(["3B yüzey", "Eş yükselti haritası", "STL dışa aktar"])
+    with tab_grafik:
+        fig = go.Figure(go.Surface(
+            x=s2["xv"], y=s2["yv"], z=s2["Z"], colorscale="Viridis",
+            colorbar=dict(title="z"),
+            contours={"z": {"show": True, "usecolormap": True, "project_z": True}},
+        ))
+        fig.update_layout(
+            height=560, margin=dict(l=0, r=0, t=20, b=0),
+            scene=dict(aspectmode="auto", xaxis_title="x", yaxis_title="y", zaxis_title="z=f(x,y)"),
+        )
+        st.plotly_chart(fig, use_container_width=True, config={"displaylogo": False, "responsive": True, "scrollZoom": True})
+        st.caption("Grafiği sürükleyerek döndürebilir, yakınlaştırabilir ve farklı açılardan inceleyebilirsiniz.")
+    with tab_kontur:
+        figc = go.Figure(go.Contour(
+            x=s2["xv"], y=s2["yv"], z=s2["Z"], colorscale="Viridis",
+            contours=dict(showlabels=True), colorbar=dict(title="z"),
+        ))
+        figc.update_layout(height=500, xaxis_title="x", yaxis_title="y", yaxis=dict(scaleanchor="x", scaleratio=1))
+        st.plotly_chart(figc, use_container_width=True, config={"displaylogo": False, "responsive": True})
+        st.caption("Eş yükselti çizgileri aynı z değerine sahip noktaları birleştirir.")
+    with tab_stl:
+        st.subheader("Kapalı 3B yüzey modeli")
+        st.write("STL modeli üst yüzeyi, alt tabanı ve çevre duvarlarını içerir; böylece yalnızca açık bir yüzey değil, kapalı bir katı model elde edilir.")
+        try:
+            tris2 = c.yuzey_stl_ucgenleri_2b(s2, float(st.session_state.olcek2_stl))
+            stl2 = c.stl_bayt(tris2)
+            st.download_button(
+                "İki değişkenli yüzeyi STL olarak indir",
+                data=stl2, file_name="mathlab_iki_degiskenli_yuzey.stl",
+                mime="model/stl", type="primary",
+            )
+            a2, b2 = st.columns(2)
+            a2.metric("Üçgen sayısı", f"{len(tris2):,}")
+            b2.metric("STL boyutu", f"{len(stl2)/1024:.1f} KB")
+            st.warning("Baskıdan önce STL dosyasını dilimleyicide açıp ölçüleri ve destek ihtiyacını kontrol edin. Ölçek x, y ve z boyutlarına birlikte uygulanır.")
+        except Exception as hata:
+            st.error(f"STL oluşturulamadı: {hata}")
+
+    st.stop()
+
+
 # ---------------------------------------------------------------------------
 # KENAR ÇUBUĞU
 # ---------------------------------------------------------------------------
-with st.sidebar:
-    st.header("Girdiler")
-    st.radio(
-        "Fonksiyon türü",
-        ["Tek değişkenli f(x)", "İki değişkenli f(x,y)"],
-        key="fonksiyon_modu",
-    )
-
-    if st.session_state.fonksiyon_modu == "İki değişkenli f(x,y)":
-        st.text_input(
-            "f(x,y)",
-            key="f2_in",
-            help="Örnek: x^2+y^2 veya sin(x)+cos(y). Çarpma için * kullanın.",
-        )
-        st.caption("x ve y tanım aralıkları")
-        ax1, ax2 = st.columns(2)
-        x_min = ax1.number_input("x min", value=-3.0, key="x2_min")
-        x_max = ax2.number_input("x max", value=3.0, key="x2_max")
-        ay1, ay2 = st.columns(2)
-        y_min = ay1.number_input("y min", value=-3.0, key="y2_min")
-        y_max = ay2.number_input("y max", value=3.0, key="y2_max")
-        grid_n = st.slider("Grafik çözünürlüğü", 25, 120, 61, 1, key="grid2_n")
-        st.caption("STL dışa aktarım ölçeği")
-        st.number_input(
-            "1 koordinat birimi = ... mm",
-            min_value=0.5, max_value=50.0, value=5.0, step=0.5,
-            key="scale2_mm",
-        )
-    else:
+if calisma_alani == "Dönel Cisim ve STL":
+    st.subheader("Dönel Cisim Hacmi → Sembolik Hesap + 3B Baskı (STL)")
+    st.caption("V = π∫ f(x)² dx — değerleri girin, sonuç anında görünür.")
+    with st.sidebar:
+        st.header("Girdiler")
         st.text_input(
             "f(x)",
             key="f_in",
@@ -168,119 +264,29 @@ with st.sidebar:
             max_value=250,
             value=80,
         )
-    st.divider()
-    st.subheader("📷 Soruyu yerel olarak oku (API gerekmez)")
-    st.file_uploader(
-        "Soru görseli (isteğe bağlı OCR)",
-        type=["png", "jpg", "jpeg", "webp", "gif"],
-        key="gorsel",
-    )
-    st.text_area(
-        "Soruyu yazın",
-        key="soru_metni",
-        height=100,
-        placeholder="f(x)=x^2+1, a=0, b=2  veya  ∫_0^2 (x^2+1) dx",
-    )
-    st.button(
-        "Soruyu oku → hesapla",
-        on_click=oku_tiklandi,
-        type="primary",
-    )
-
-    if st.session_state.get("gorsel") is not None:
-        st.image(st.session_state.gorsel, caption="Yüklenen görsel")
-    if st.session_state.get("mesaj"):
-        st.info(st.session_state.mesaj)
-
-
-# ---------------------------------------------------------------------------
-# İKİ DEĞİŞKENLİ FONKSİYON MODU: z = f(x,y)
-# ---------------------------------------------------------------------------
-if st.session_state.fonksiyon_modu == "İki değişkenli f(x,y)":
-    st.header("İki değişkenli fonksiyon grafiği")
-    st.caption("z = f(x,y) yüzeyi; x ve y aralıkları dikdörtgen bir tanım bölgesi oluşturur.")
-    try:
-        s2 = c.hesapla_2b(
-            st.session_state.f2_in,
-            float(x_min), float(x_max), float(y_min), float(y_max), int(grid_n),
+        st.divider()
+        st.subheader("📷 Soruyu yerel olarak oku (API gerekmez)")
+        st.file_uploader(
+            "Soru görseli (isteğe bağlı OCR)",
+            type=["png", "jpg", "jpeg", "webp", "gif"],
+            key="gorsel",
         )
-    except Exception as hata:
-        st.error(f"Fonksiyon hesaplanamadı: {hata}")
-        st.info("Örnek giriş: x^2+y^2  |  sin(x)+cos(y)  |  2*x+3*y")
-        st.stop()
-
-    st.subheader("3B yüzey grafiği")
-    yuzey = go.Figure(
-        data=[
-            go.Surface(
-                x=s2["X"], y=s2["Y"], z=s2["Z"],
-                colorscale="Viridis", colorbar=dict(title="z"),
-                contours={"z": {"show": True, "usecolormap": True, "project_z": True}},
-            )
-        ]
-    )
-    yuzey.update_layout(
-        height=620,
-        margin=dict(l=0, r=0, t=35, b=0),
-        scene=dict(
-            xaxis_title="x", yaxis_title="y", zaxis_title="z = f(x,y)",
-            aspectmode="auto",
-        ),
-    )
-    st.plotly_chart(yuzey, use_container_width=True)
-
-    st.subheader("Sembolik analiz")
-    st.latex(r"f(x,y) = " + sp.latex(s2["f"]))
-    col_fx, col_fy = st.columns(2)
-    col_fx.markdown("**x'e göre kısmi türev**")
-    col_fx.latex(r"\frac{\partial f}{\partial x} = " + sp.latex(s2["fx"]))
-    col_fy.markdown("**y'ye göre kısmi türev**")
-    col_fy.latex(r"\frac{\partial f}{\partial y} = " + sp.latex(s2["fy"]))
-
-    m1, m2, m3 = st.columns(3)
-    m1.metric("En küçük z (ızgarada)", f"{s2['min_z']:.5f}")
-    m2.metric("En büyük z (ızgarada)", f"{s2['max_z']:.5f}")
-    m3.metric("Yaklaşık yüzey alanı", f"{s2['yuzey_alani']:.5f} birim²")
-
-    if s2["min_z"] >= 0:
-        st.metric(
-            "z=0 düzlemi ile yüzey arasındaki yaklaşık hacim",
-            f"{s2['integral_isaretli']:.5f} birim³",
+        st.text_area(
+            "Soruyu yazın",
+            key="soru_metni",
+            height=100,
+            placeholder="f(x)=x^2+1, a=0, b=2  veya  ∫_0^2 (x^2+1) dx",
         )
-    else:
-        st.metric(
-            "İşaretli çift integral (hacim değildir)",
-            f"{s2['integral_isaretli']:.5f}",
-        )
-        st.caption("Yüzey z=0 düzleminin altına da geçtiği için integral net/işaretli değerdir.")
-
-    st.caption(
-        f"Sayısal hesap {s2['n_nokta']} × {s2['n_nokta']} grid üzerinde yaklaşık olarak yapıldı. "
-        "Yüzey alanı ve integral değerleri sayısal yaklaşıktır."
-    )
-
-    st.subheader("3B baskı için STL")
-    st.caption(
-        "STL; üstte fonksiyon yüzeyi, altta yüzeyin minimumundan aşağıda bir taban "
-        "ve çevre duvarları bulunan kapalı bir modeldir."
-    )
-    try:
-        mesh2 = c.yuzey_stl_ucgenleri_2b(s2, float(st.session_state.scale2_mm))
-        stl2 = c.stl_bayt(mesh2)
-        st.download_button(
-            "İki değişkenli yüzeyi STL olarak indir",
-            data=stl2,
-            file_name="math_lab_iki_degiskenli_yuzey.stl",
-            mime="model/stl",
+        st.button(
+            "Soruyu oku → hesapla",
+            on_click=oku_tiklandi,
             type="primary",
         )
-        st.caption(f"STL üçgen sayısı: {len(mesh2):,} · Ölçek: {float(st.session_state.scale2_mm):g} mm/birim")
-    except Exception as hata:
-        st.warning(f"STL oluşturulamadı: {hata}")
-
-    st.success("İki değişkenli fonksiyon modu hazır. Tek değişkenli dönel cisim moduna sol menüden geçebilirsiniz.")
-    st.stop()
-
+    
+        if st.session_state.get("gorsel") is not None:
+            st.image(st.session_state.gorsel, caption="Yüklenen görsel")
+        if st.session_state.get("mesaj"):
+            st.info(st.session_state.mesaj)
 
 # ---------------------------------------------------------------------------
 # HESAPLAMA
