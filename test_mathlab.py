@@ -68,5 +68,47 @@ class TestGeminiSchema(unittest.TestCase):
         self.assertIn("function", gemini_servisi.QUESTION_SCHEMA["required"])
 
 
+
+
+class TestRegressionFixes(unittest.TestCase):
+    def test_rotational_and_bounds_reject_code(self):
+        for reader in (cozum.ifade_oku, cozum.sayi_oku, cozum.ifade_oku_2b):
+            with self.subTest(reader=reader.__name__):
+                with self.assertRaises(ValueError):
+                    reader("__import__('os').system('echo bad')")
+
+    def test_legacy_math_notation(self):
+        self.assertEqual(cozum.sayi_oku('2pi'), 2*sp.pi)
+        self.assertEqual(cozum.ifade_oku('sin x'), sp.sin(cozum.x))
+        self.assertEqual(cozum.sayi_oku('1e-3'), sp.Rational(1, 1000))
+
+    def test_exact_integral_pi(self):
+        result = cozum.hesapla_1b('x', '0', 'pi')
+        self.assertEqual(result['belirli_sem'], sp.pi**2/2)
+
+    def test_reject_singularity_between_samples(self):
+        for engine in (cozum.hesapla, cozum.hesapla_1b):
+            with self.assertRaises(ValueError):
+                engine('1/(x-0.123)', '0', '1')
+
+    def test_nonfinite_bound_rejected(self):
+        with self.assertRaises(ValueError):
+            cozum.hesapla_2b('x+y', 0, float('inf'), 0, 1)
+
+    def test_grid_limit_matches_ui(self):
+        self.assertEqual(cozum.hesapla_2b('x+y', 0, 1, 0, 1, 151)['n_nokta'], 151)
+
+    def test_gemini_schema_validation(self):
+        data = {field: '' for field in gemini_servisi.QUESTION_SCHEMA['required']}
+        data.update(mode='single', task='analysis', function='x^2')
+        self.assertEqual(gemini_servisi.validate_question(data)['function'], 'x^2')
+        data['mode'] = 'not-a-mode'
+        with self.assertRaises(ValueError):
+            gemini_servisi.validate_question(data)
+
+    def test_gemini_bad_file_rejected_before_network(self):
+        with self.assertRaises(ValueError):
+            gemini_servisi.analyze_question('test-only', image_bytes=b'abc', image_mime_type='text/plain')
+
 if __name__ == "__main__":
     unittest.main()

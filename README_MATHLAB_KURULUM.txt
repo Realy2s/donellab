@@ -1,71 +1,67 @@
-MATH LAB — GÜNCEL SÜRÜM
+MATH LAB — AYARLAR VE HATA DÜZELTMELERİ
 
-BU PAKETTEKİ DOSYALAR
-- app.py: Streamlit ana arayüzü (Streamlit Cloud Main file path = app.py)
-- donellab.py: Aynı arayüzün alternatif ana dosya adı
-- cozum.py: Tek değişkenli / iki değişkenli matematik motoru, dönel cisim ve STL
-- gemini_servisi.py: Google Gemini Interactions API bağlantısı ve soru alanlarını JSON olarak çıkarma
-- requirements.txt: Python paketleri
-- packages.txt: Görsel OCR için Tesseract sistem paketi
-- test_mathlab.py: Otomatik hesaplama ve STL testleri
+KURULUM
+1. GitHub deponuzun yedeğini alın.
+2. ZIP'i açın. İçindeki dosyaları deponun kök dizinindeki aynı dosyalarla değiştirin.
+3. .streamlit/config.toml dosyası .streamlit klasöründe olmalıdır. GitHub kökündeki
+   config.toml yerine bu yolu kullanın. Mevcut .streamlit/secrets.toml dosyanıza dokunmayın.
+4. Streamlit Cloud'da Main file path = app.py. donellab.py de alternatif giriş noktasıdır.
+5. requirements.txt değiştiğinden bağımlılıkların yeniden kurulmasını sağlayın.
+6. Streamlit Cloud üzerinden uygulamayı yeniden başlatın.
 
-ANA MENÜ
-1. Dönel Cisim ve STL
-   Önceki ayrıntılı dönel cisim ekranı; f(x), a-b aralıkları, metin/görsel girişi,
-   hacim hesabı, disk yaklaşımı, 3B model, 2B profil, sembolik ayrıntı,
-   Braille/dokunsal grafik ve STL ZIP çıktısı.
+YENİ AYARLAR
+- Sağ üstteki dişli simgeli Ayarlar paneli tüm bölümlerde bulunur.
+- Gemini kişisel API anahtarınızı parola alanına girip Anahtarı oturuma kaydet'e basın.
+  Bağlantıyı test et ile anahtar ve model erişimini kontrol edin.
+- Oturum bağlantısını kes, bu oturumdaki anahtarı siler ve sunucu anahtarına otomatik
+  geri dönülmesini engeller. Sunucu anahtarını kullan düğmesiyle geri dönebilirsiniz.
+- API anahtarları ZIP'te bulunmaz. Cloud Secrets veya GEMINI_API_KEY ortam değişkeni
+  mevcutsa başlangıçta kullanılabilir. Herkese açık uygulamalarda ortak sunucu anahtarı
+  kullanıcıların API kotanızı harcamasına izin verebilir. Gerekirse sunucu anahtarını
+  kaldırın veya erişim kontrolü ve kota sınırlaması ekleyin.
+- Tema: sağ üstteki yerleşik Streamlit ⋮ menüsünden System, Light, Dark seçilir.
+  Açık/koyu Math Lab paletleri .streamlit/config.toml içinde tanımlıdır. Ayarlar paneli
+  bu seçime yönlendirir. Streamlit Python API'si kullanıcı temasını programatik değiştirmek
+  için belgelenmiş bir setter sunmadığından kırılgan DOM/JavaScript hilesi kullanılmadı.
+- Gemini model varsayılanı mevcut gemini-3.8-flash olarak korunmuştur.
 
-2. Matematik Hesaplama
-   İki ayrı mod bulunur:
-   - Tek Fonksiyon f(x): türev, belirsiz integral, belirli integral,
-     işaretli integral, mutlak alan ve 2B grafik.
-   - Çift Değişkenli Fonksiyon f(x,y): kısmi türevler, çift integral,
-     pozitif/negatif hacim, yaklaşık yüzey alanı, 3B yüzey, kontur ve kapalı STL.
+KORUNAN ÖZELLİKLER
+Dönel cisim, disk yaklaşımı, 3B model ve profil, STL ZIP/Braille çıktıları; tek ve çift
+fonksiyon hesapları, 3B yüzey ve kontur, Gemini yazılı/görsel soru analizi ve veri aktarımı.
+Dönel cisim sayfası yalnızca metin kabul eder; fotoğraf analizi Gemini sayfasındadır.
+Eski OCR bağımlılıkları ihtiyat amacıyla değiştirilmeden bırakılmıştır.
 
-3. Gemini API
-   - API bağlantı testi
-   - Metin veya görselden matematik sorusu alanlarını çıkarma
-   - Fonksiyon türünü (tek, çift, dönel) tanıma
-   - Çıkarılan fonksiyon ve sınırları ilgili hesaplama ekranına aktarma
+DÜZELTMELER
+- Bozuk başlık HTML'i, dekor katmanları, dar ekran sütunları ve metrik taşması için CSS.
+- Bölüm geçişlerinde girdileri koruma; başarısız hesap/analiz sonrası eski sonucu temizleme.
+- Gemini aktarımında eksik sınırlar eski sonuçlarla karıştırılmaz.
+- Tek/çift/dönel matematik girişlerinde izin listeli AST ayrıştırma, sonlu sınır kontrolü,
+  tespit edilebilen tekillikler ve sayısal üs sınırlaması.
+- pi gibi tam sınırlar sembolik tek değişkenli integralde korunur; 151 nokta grid uyumu.
+- Gemini yapılandırılmış yanıt alanı ve görsel boyutu doğrulaması, güvenli hata mesajları.
+- Dönel cisim önbelleği yalnızca mevcut oturumda; alternatif giriş dosyası tek kaynağı kullanır.
 
-GITHUB'A YÜKLEME
-1. Mevcut GitHub dosyalarının bir yedeğini alın.
-2. Bu ZIP içindeki app.py, cozum.py, requirements.txt ve packages.txt dosyalarını
-   GitHub'daki aynı isimli dosyalarla değiştirin.
-3. gemini_servisi.py dosyasını GitHub kök dizinine yeni dosya olarak ekleyin.
-4. test_mathlab.py ve README_MATHLAB_KURULUM.txt isteğe bağlıdır; uygulamanın
-   açılması için gerekli değiller.
-5. Streamlit Cloud ayarında Main file path = app.py olmalı. Ana dosyanız
-   donellab.py ise app.py yerine donellab.py seçin.
-6. .streamlit/config.toml, .gitignore, gemini_servisi.py dışındaki proje
-   modülleriniz ve diğer dosyalarınızı silmeyin.
-
-GEMINI API ANAHTARI
-Streamlit Cloud → uygulama menüsü → Settings → Secrets alanına şunu ekleyin:
-
-GEMINI_API_KEY = "Google AI Studio API anahtarınız"
-
-Anahtarı GitHub'a veya Python koduna yazmayın. Uygulama bu Secret değerini
-otomatik bulur. Sol menüdeki parola kutusu yalnızca o anki oturum için
-geçici anahtar girişi sağlar. Google AI Studio'dan üretilmiş bir API anahtarı
-ve hesabınız için kullanılabilir Gemini API kotası gerekir.
-
-GEMINI MODELİ
-Varsayılan model: gemini-3.8-flash. Gemini API ekranında model alanından
-başka bir erişilebilir model adı girilebilir.
-
-KURULUM TESTİ
-Yerel bilgisayarda proje klasöründe:
-  pip install -r requirements.txt
-  python -m unittest test_mathlab.py
+YEREL TEST
+  python -m pip install -r requirements.txt
+  python -m unittest -v test_mathlab.py
   streamlit run app.py
 
-OCR NOTU
-Gemini görsel okuma API üzerinden çalışır. Dönel Cisim ekranındaki yerel OCR
-özelliğinin de çalışması için Tesseract sistem paketinin kurulmuş olması gerekir.
+DOĞRULAMA DURUMU
+18/18 matematik ve servis doğrulama testi başarılı. Python derleme ve TOML okuma başarılı.
+Bu ortamda Streamlit ve google-genai kurulu değildi, paket indirme DNS nedeniyle başarısız.
+Canlı tarayıcı görünümü, gerçek Gemini isteği, mobil CSS ve Cloud dağıtımı doğrulanmadı.
+GitHub deponuz veya canlı Streamlit siteniz doğrudan değiştirilmedi.
 
-MATEMATİKSEL UYARI
-Gemini fonksiyon ve sınırları çıkarır; matematiksel sonucu kendisi kesinleştirmez.
-Hesapları Math Lab'in SymPy/NumPy tabanlı motoru yapar. Kullanıcının, özellikle
-fotoğraftan çıkarılan fonksiyon ve sınırları hesaplamadan önce kontrol etmesi gerekir.
-Yüzey alanı ve bazı çift integral sonuçları sayısal yaklaşıktır.
+DAĞITIM SONRASI KONTROL
+- Telefon (360/390 px), tablet ve masaüstü: Ayarlar paneli, menü, grafik ve indirmeler.
+- Yerleşik menüden üç tema; sayfa ve grafiklerin kontrastı.
+- Secrets olmadan açılış, geçerli kişisel anahtar, hatalı anahtar, bağlantı kesme ve geri dönme.
+- Tek/çift/dönel hesap, hatalı fonksiyon sonrası eski sonucun görünmemesi, sekme geçişleri.
+- Görsel ve metin Gemini analizi, aktarım, eksik sınırların elle tamamlanması.
+- STL dosyalarını dilimleyicide ölçü ve mesh bütünlüğü açısından doğrulayın.
+
+SINIRLAMALAR
+SymPy sembolik işlemleri karmaşık girdilerde yavaşlayabilir. AST izin listesi kod
+çalıştırma riskini azaltır ancak tam kaynak tüketimi izolasyonu değildir. Sayısal
+örnekleme tüm tekillikleri yakalamayabilir. Her sonucun matematiksel ve fiziksel
+uygunluğu kontrol edilmelidir. Gemini bağlantı testi API kotası kullanabilir.

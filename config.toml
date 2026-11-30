@@ -1,13 +1,21 @@
 [theme]
-base = "dark"
+font = "sans serif"
+
+[theme.light]
+primaryColor = "#087f70"
+backgroundColor = "#f8fafc"
+secondaryBackgroundColor = "#e8eff4"
+textColor = "#152536"
+
+[theme.dark]
 primaryColor = "#66e0c2"
 backgroundColor = "#0b1420"
 secondaryBackgroundColor = "#111d2b"
 textColor = "#eaf0f6"
-font = "sans serif"
 
 [server]
 headless = true
+maxUploadSize = 10
 
 [browser]
 gatherUsageStats = false

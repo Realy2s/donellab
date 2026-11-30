@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import os
+import math
 import re
 import zipfile
 
@@ -19,7 +20,7 @@ st.set_page_config(
     page_title="Math Lab | Matematik Atölyesi",
     page_icon="∑",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="auto",
 )
 
 
@@ -32,77 +33,31 @@ st.markdown(
     """
     <style>
     /* Renk paletine ve Streamlit tema arka planına dokunmadan dekor katmanı. */
+    /* Dekor: hiçbir interaktif öğenin üzerinde katman oluşturma. */
     .stApp {
-        position: relative;
-        isolation: isolate;
+        background-image: radial-gradient(circle, rgba(118,167,194,.10) 1px, transparent 1.6px);
+        background-size: 42px 42px;
     }
-    .stApp::before {
-        content: "";
-        position: fixed;
-        inset: 0;
-        z-index: 0;
-        pointer-events: none;
-        opacity: 1;
-        background-image:
-            /* Sol üstte ince eş merkezli halkalar */
-            radial-gradient(circle at 11% 17%,
-                transparent 0 54px,
-                rgba(72, 201, 176, .105) 55px 56px,
-                transparent 57px 91px,
-                rgba(72, 201, 176, .055) 92px 93px,
-                transparent 94px 128px),
-            /* Sağ tarafta büyük, düşük kontrastlı bir geometri halkası */
-            radial-gradient(circle at 91% 31%,
-                transparent 0 82px,
-                rgba(104, 160, 220, .085) 83px 84px,
-                transparent 85px 126px,
-                rgba(104, 160, 220, .045) 127px 128px,
-                transparent 129px 171px),
-            /* Alt bölümde yarım daire hissi veren halkalar */
-            radial-gradient(circle at 42% 112%,
-                transparent 0 105px,
-                rgba(72, 201, 176, .055) 106px 107px,
-                transparent 108px 157px,
-                rgba(72, 201, 176, .035) 158px 159px,
-                transparent 160px),
-            /* Çok hafif noktalı koordinat dokusu */
-            radial-gradient(circle, rgba(118, 167, 194, .10) 1px, transparent 1.6px);
-        background-size: auto, auto, auto, 42px 42px;
-        background-position: center, center, center, 0 0;
-        background-repeat: no-repeat, no-repeat, no-repeat, repeat;
-    }
-    /* Dekor katmanı içeriğin ve menülerin arkasında kalır. */
-    .stApp [data-testid="stAppViewContainer"],
-    .stApp [data-testid="stSidebar"] {
-        position: relative;
-        z-index: 1;
-    }
-    /* İnce, düşük belirginlikte köşe çizgileri; arka plan rengini kapatmaz. */
-    .stApp [data-testid="stAppViewContainer"]::after {
-        content: "";
-        position: fixed;
-        inset: 0;
-        pointer-events: none;
-        z-index: 0;
-        opacity: .34;
-        background-image:
-            linear-gradient(135deg, transparent 0 49.92%, rgba(85, 171, 184, .055) 50%, transparent 50.08%),
-            linear-gradient(45deg, transparent 0 49.94%, rgba(113, 151, 205, .04) 50%, transparent 50.06%);
-        background-size: 390px 390px, 520px 520px;
-        background-position: 8% 14%, 96% 88%;
-        background-repeat: no-repeat;
-    }
+    [data-testid="stMainBlockContainer"] {padding-top: 4rem; padding-bottom: 2rem;}
+    [data-testid="stColumn"] {min-width: 0;}
+    [data-testid="stMetricValue"] {font-size: clamp(1.1rem, 2.3vw, 1.7rem);}
+    [data-testid="stMetricValue"] > div {white-space: normal; overflow-wrap: anywhere; text-overflow: clip;}
+    [data-testid="stMetricLabel"] p {white-space: normal; overflow-wrap: anywhere;}
+    [data-testid="stMarkdownContainer"] p {overflow-wrap: anywhere;}
+    [data-testid="stPopoverBody"] {max-width: calc(100vw - 2rem);}
+    [data-testid="stDownloadButton"] button {white-space: normal;}
+    .mathlab-banner {padding: 1.2rem 1.45rem; border: 1px solid rgba(110,160,190,.35);
+        border-radius: 18px; background: linear-gradient(115deg,rgba(20,130,125,.09),rgba(70,130,180,.06));}
+    .mathlab-kicker {font-size: .75rem; letter-spacing: .12em; font-weight: 700;}
+    .mathlab-title {font-size: clamp(1.6rem, 4vw, 2rem); font-weight: 800; letter-spacing: -.04em; margin: .3rem 0;}
     @media (max-width: 700px) {
-        .stApp::before {
-            opacity: .78;
-            background-size: auto, auto, auto, 50px 50px;
-        }
-    }
-    @media (prefers-reduced-motion: reduce) {
-        .stApp::before, .stApp [data-testid="stAppViewContainer"]::after {
-            transition: none !important;
-            animation: none !important;
-        }
+        [data-testid="stMainBlockContainer"] {padding-left: .85rem; padding-right: .85rem;}
+        .mathlab-banner {padding: .9rem;}
+        .st-key-mathlab_topbar [data-testid="stHorizontalBlock"] {flex-wrap: nowrap; align-items: flex-start;}
+        .st-key-mathlab_topbar [data-testid="stColumn"]:first-child {flex: 1 1 0; width: auto;}
+        .st-key-mathlab_topbar [data-testid="stColumn"]:last-child {flex: 0 0 6.5rem; width: 6.5rem;}
+        .mathlab-kicker {letter-spacing: .04em;}
+        [data-testid="stMetricValue"] {font-size: 1.15rem;}
     }
     </style>
     """,
@@ -116,30 +71,113 @@ DEFAULTS = {
     "main_section": "Dönel Cisim ve STL",
     "f_in": "x^2+1", "a_in": "0", "b_in": "2", "tur": "",
     "soru_metni": "", "mesaj": "",
+    "rot_n_disk": 8, "rot_birim_mm": 10.0, "rot_sigdir_mm": 80,
+    "rot_model_kind": "Düz cisim", "rot_show_disks": True,
     "math_mode": "Tek Fonksiyon f(x)",
     "math_1d_expr": "x^2+3*x+1", "math_1d_a": "-2", "math_1d_b": "2",
     "math_2d_expr": "x^2+y^2", "math_2d_xmin": -3.0, "math_2d_xmax": 3.0,
     "math_2d_ymin": -3.0, "math_2d_ymax": 3.0,
     "math_2d_n": 61, "math_2d_scale": 5.0,
-    "gemini_key_input": "", "gemini_model": gemini.DEFAULT_MODEL,
+    "gemini_key_input": "", "gemini_session_key": "", "gemini_source": "server",
+    "gemini_model": gemini.DEFAULT_MODEL, "gemini_connection_status": None,
     "gemini_question": "", "gemini_parsed": None,
 }
 for key, value in DEFAULTS.items():
-    st.session_state.setdefault(key, value)
+    # Widget başka sayfada görünmese de değerini koru.
+    st.session_state[key] = st.session_state.get(key, value)
 
 
-def get_gemini_key() -> str:
-    """Önce arayüzde girilen oturum anahtarını, sonra Cloud Secrets/env'i kullan."""
-    entered = str(st.session_state.get("gemini_key_input", "") or "").strip()
-    if entered:
-        return entered
+def server_gemini_key() -> str:
     try:
         secret = st.secrets.get("GEMINI_API_KEY", "")
         if secret:
             return str(secret).strip()
-    except Exception:
+    except (FileNotFoundError, KeyError):
         pass
     return str(os.getenv("GEMINI_API_KEY", "") or "").strip()
+
+
+def get_gemini_key() -> str:
+    source = st.session_state.get("gemini_source", "server")
+    if source == "session":
+        return str(st.session_state.get("gemini_session_key", "")).strip()
+    if source == "server":
+        return server_gemini_key()
+    return ""
+
+
+def clear_gemini_result():
+    st.session_state["gemini_parsed"] = None
+    st.session_state["gemini_import_note"] = ""
+    st.session_state["gemini_connection_status"] = None
+
+
+def save_gemini_key():
+    entered = st.session_state.get("gemini_key_input", "").strip()
+    if entered:
+        st.session_state["gemini_session_key"] = entered
+        st.session_state["gemini_source"] = "session"
+        clear_gemini_result()
+    st.session_state["gemini_key_input"] = ""
+
+
+def disconnect_gemini():
+    st.session_state["gemini_session_key"] = ""
+    st.session_state["gemini_key_input"] = ""
+    st.session_state["gemini_source"] = "off"
+    clear_gemini_result()
+
+
+def use_server_gemini():
+    disconnect_gemini()
+    st.session_state["gemini_source"] = "server"
+
+
+def safe_api_error(exc):
+    # SDK hatasının metni anahtar, URL veya soru içeriği içerebilir.
+    code = getattr(exc, "code", None)
+    return {
+        400: "İstek veya model ayarı geçersiz.",
+        401: "API anahtarını kontrol edin.",
+        403: "API erişimi veya izinleri yetersiz.",
+        404: "Seçilen model bulunamadı veya erişilemiyor.",
+        429: "API kotası veya istek sınırı aşıldı.",
+        503: "Gemini geçici olarak kullanılamıyor.",
+    }.get(code, "Bağlantı, model, kota veya yanıt biçimi kontrol edilmeli.")
+
+
+def render_settings():
+    with st.popover("Ayarlar", icon=":material/settings:", use_container_width=True):
+        st.subheader("Görünüm")
+        st.caption("Sistem · Açık · Koyu")
+        st.write("Temayı değiştirmek için sağ üstteki Streamlit ⋮ menüsündeki tema seçimini kullanın. Grafikler ve tüm bileşenler seçime otomatik uyum sağlar.")
+        st.divider()
+        st.subheader("Gemini API oturumu")
+        key = get_gemini_key()
+        source = st.session_state["gemini_source"]
+        if key:
+            st.success("Anahtar hazır · " + ("Kişisel oturum" if source == "session" else "Sunucu yapılandırması"))
+        else:
+            st.info("Gemini bağlı değil. Matematik hesaplamaları kullanılabilir.")
+        st.text_input("Kişisel API anahtarı", type="password", key="gemini_key_input",
+                      help="Yalnızca bu oturumda tutulur; GitHub'a veya diske kaydedilmez.")
+        st.button("Anahtarı oturuma kaydet", on_click=save_gemini_key,
+                  disabled=not bool(st.session_state.gemini_key_input.strip()), use_container_width=True)
+        st.text_input("Gemini model adı", key="gemini_model", on_change=clear_gemini_result)
+        if st.button("Bağlantıyı test et", disabled=not bool(key and st.session_state.gemini_model.strip()), use_container_width=True):
+            try:
+                with st.spinner("Gemini kontrol ediliyor…"):
+                    gemini.test_connection(key, st.session_state.gemini_model)
+                st.session_state["gemini_connection_status"] = (True, "Gemini bağlantısı doğrulandı.")
+            except Exception as exc:
+                st.session_state["gemini_connection_status"] = (False, safe_api_error(exc))
+        status = st.session_state.get("gemini_connection_status")
+        if status:
+            (st.success if status[0] else st.error)(status[1])
+        st.button("Oturum bağlantısını kes", on_click=disconnect_gemini, use_container_width=True)
+        if server_gemini_key():
+            st.button("Sunucu anahtarını kullan", on_click=use_server_gemini, use_container_width=True)
+        st.caption("Anahtarınızı paylaşmayın. Sunucu anahtarı etkinse istekler sunucunun API kotasını kullanır.")
 
 
 def clean_expression(value: str) -> str:
@@ -193,33 +231,33 @@ def import_gemini_result():
     expression = str(data.get("function", "") or "").strip()
     if mode == "rotational":
         st.session_state["main_section"] = "Dönel Cisim ve STL"
-        if expression:
-            st.session_state["f_in"] = expression
-        if data.get("a"):
-            st.session_state["a_in"] = data["a"]
-        if data.get("b"):
-            st.session_state["b_in"] = data["b"]
+        st.session_state["f_in"] = expression
+        st.session_state["a_in"] = data.get("a", "")
+        st.session_state["b_in"] = data.get("b", "")
         st.session_state["tur"] = "donel_hacim"
     elif mode == "single":
+        st.session_state["math_single_result"] = None
+        st.session_state["math_single_error"] = ""
         st.session_state["main_section"] = "Matematik Hesaplama"
         st.session_state["math_mode"] = "Tek Fonksiyon f(x)"
-        if expression:
-            st.session_state["math_1d_expr"] = expression
-        if data.get("a"):
-            st.session_state["math_1d_a"] = data["a"]
-        if data.get("b"):
-            st.session_state["math_1d_b"] = data["b"]
+        st.session_state["math_1d_expr"] = expression
+        st.session_state["math_1d_a"] = data.get("a", "")
+        st.session_state["math_1d_b"] = data.get("b", "")
     elif mode == "double":
+        st.session_state["math_double_result"] = None
+        st.session_state["math_double_error"] = ""
         st.session_state["main_section"] = "Matematik Hesaplama"
         st.session_state["math_mode"] = "Çift Değişkenli Fonksiyon f(x,y)"
-        if expression:
-            st.session_state["math_2d_expr"] = expression
+        st.session_state["math_2d_expr"] = expression
         for source, target in (("x_min", "math_2d_xmin"), ("x_max", "math_2d_xmax"),
                                ("y_min", "math_2d_ymin"), ("y_max", "math_2d_ymax")):
+            st.session_state[target] = None
             value = data.get(source)
             if value not in (None, ""):
                 try:
-                    st.session_state[target] = float(value)
+                    numeric = float(c.sayi_oku(value))
+                    if math.isfinite(numeric):
+                        st.session_state[target] = numeric
                 except (TypeError, ValueError):
                     pass
     else:
@@ -231,39 +269,27 @@ def import_gemini_result():
 # -----------------------------------------------------------------------------
 # Üst bilgi ve ana menü
 # -----------------------------------------------------------------------------
-st.markdown(
-    """<div style='padding:1.2rem 1.45rem;border:1px solid rgba(110,160,190,.28);border-radius:18px;"
-    "background:linear-gradient(115deg,rgba(20,65,88,.35),rgba(15,28,45,.35));margin-bottom:1rem'>"
-    "<div style='font-size:.75rem;letter-spacing:.16em;font-weight:700;color:#48c9b0'>MATEMATİK • ANALİZ • 3B MODELLEME</div>"
-    "<div style='font-size:2rem;font-weight:800;letter-spacing:-.04em;margin:.3rem 0'>MATH LAB</div>"
-    "<div style='opacity:.82'>Fonksiyonları hesaplayın, görselleştirin, yapay zekâ ile soruları okuyun ve 3B çıktılar üretin.</div></div>""",
-    unsafe_allow_html=True,
-)
+topbar = st.container(key="mathlab_topbar")
+brand, settings = topbar.columns([4, 1.35], gap="small")
+with brand:
+    st.markdown("""
+    <div class="mathlab-banner">
+      <div class="mathlab-kicker">MATEMATİK • ANALİZ • 3B MODELLEME</div>
+      <div class="mathlab-title">MATH LAB</div>
+      <div>Fonksiyonları hesaplayın, görselleştirin, yapay zekâ ile soruları okuyun ve 3B çıktılar üretin.</div>
+    </div>
+    """, unsafe_allow_html=True)
+with settings:
+    render_settings()
 
 with st.sidebar:
     st.title("MATH LAB")
     st.caption("Ana menü")
-    section = st.radio(
-        "Bölüm seçin",
-        ["Dönel Cisim ve STL", "Matematik Hesaplama", "Gemini API"],
-        key="main_section",
-        label_visibility="collapsed",
-    )
+    section = st.radio("Bölüm seçin", ["Dönel Cisim ve STL", "Matematik Hesaplama", "Gemini API"],
+                       key="main_section", label_visibility="collapsed")
     st.divider()
-    with st.expander("Gemini API bağlantısı", expanded=False):
-        active_key = get_gemini_key()
-        if active_key:
-            st.success("API anahtarı bulundu")
-            st.caption("Kaynak: oturum girişi, Streamlit Secrets veya ortam değişkeni")
-        else:
-            st.warning("API anahtarı henüz tanımlanmadı")
-        st.text_input(
-            "Gemini API anahtarı (oturumluk)",
-            type="password",
-            key="gemini_key_input",
-            help="Anahtar yalnızca bu oturumda tutulur. Kalıcı kullanım için Streamlit Cloud Secrets bölümüne GEMINI_API_KEY ekleyin.",
-        )
-        st.caption("Google AI Studio anahtarınızı GitHub'a veya herkese açık koda koymayın.")
+    if st.session_state.get("gemini_import_note"):
+        st.info(st.session_state["gemini_import_note"])
 
 # -----------------------------------------------------------------------------
 # SAYFA 1 — DÖNEL CİSİM VE STL (önceki ayrıntılı ekranın korunmuş akışı)
@@ -277,10 +303,10 @@ def render_rotational_workspace():
         ca, cb = st.columns(2)
         ca.text_input("Alt sınır (a)", key="a_in")
         cb.text_input("Üst sınır (b)", key="b_in")
-        n_disk = st.number_input("Disk sayısı", min_value=1, max_value=100, value=8, step=1, key="rot_n_disk")
+        n_disk = st.number_input("Disk sayısı", min_value=1, max_value=100, step=1, key="rot_n_disk")
         c1, c2 = st.columns(2)
-        birim_mm = c1.number_input("Birim (mm)", min_value=0.0, max_value=1000.0, value=10.0, help="0 ise otomatik sığdırılır.", key="rot_birim_mm")
-        sigdir_mm = c2.number_input("Model boyutu (mm)", min_value=20, max_value=250, value=80, key="rot_sigdir_mm")
+        birim_mm = c1.number_input("Birim (mm)", min_value=0.0, max_value=1000.0, help="0 ise otomatik sığdırılır.", key="rot_birim_mm")
+        sigdir_mm = c2.number_input("Model boyutu (mm)", min_value=20, max_value=250, key="rot_sigdir_mm")
         st.divider()
         st.subheader("Dönel cisim sorusunu yazın")
         st.caption(
@@ -304,9 +330,15 @@ def render_rotational_workspace():
             st.info(st.session_state["mesaj"])
 
     try:
-        s = c.hesapla(st.session_state["f_in"], st.session_state["a_in"], st.session_state["b_in"], int(n_disk))
+        inputs = (st.session_state["f_in"], st.session_state["a_in"], st.session_state["b_in"], int(n_disk))
+        cached = st.session_state.get("rot_cached")
+        if cached is None or cached[0] != inputs:
+            cached = (inputs, c.hesapla(*inputs))
+            st.session_state["rot_cached"] = cached
+        s = cached[1]
         scale, shrunk = c.olcek_bul(s, float(birim_mm), float(sigdir_mm))
     except Exception as exc:
+        st.session_state.pop("rot_cached", None)
         st.error(f"Hesaplama yapılamadı: {exc}")
         st.info("Örnek başlangıç girdisi: f(x)=x^2+1, a=0, b=2")
         return
@@ -352,16 +384,16 @@ def render_rotational_workspace():
             st.write(f"Disk kalınlığı: {s['dh']:.4f} birim")
             st.write("Model, üçgen yüzeylerden oluşan kapalı bir katı olarak oluşturulur.")
     with tab2d:
-        show_disks = st.checkbox("Disk kesitlerini göster", value=True, key="rot_show_disks")
+        show_disks = st.checkbox("Disk kesitlerini göster", key="rot_show_disks")
         fig2 = go.Figure()
-        fig2.add_trace(go.Scatter(x=s["xs"], y=s["r"], name="f(x)", line=dict(color="#2563eb", width=3)))
-        fig2.add_trace(go.Scatter(x=s["xs"], y=-s["r"], name="-f(x)", line=dict(color="#2563eb", dash="dash"), fill="tonexty", fillcolor="rgba(59,130,246,0.12)"))
+        fig2.add_trace(go.Scatter(x=s["xs"], y=s["r"], name="|f(x)|", line=dict(color="#2563eb", width=3)))
+        fig2.add_trace(go.Scatter(x=s["xs"], y=-s["r"], name="-|f(x)|", line=dict(color="#2563eb", dash="dash"), fill="tonexty", fillcolor="rgba(59,130,246,0.12)"))
         if show_disks:
             for i, radius in enumerate(s["disk_r"]):
                 x0 = s["a"] + i * s["dh"]
                 fig2.add_shape(type="rect", x0=x0, x1=x0+s["dh"], y0=-radius, y1=radius, line=dict(color="#6366f1"), fillcolor="rgba(99,102,241,0.12)")
-        fig2.update_layout(height=470, margin=dict(l=5, r=5, t=15, b=5), xaxis_title="x", yaxis_title="f(x)")
-        st.plotly_chart(fig2, use_container_width=True)
+        fig2.update_layout(height=470, margin=dict(l=5, r=5, t=15, b=5), xaxis_title="x", yaxis_title="Yarıçap")
+        st.plotly_chart(fig2, use_container_width=True, config={"displaylogo": False, "responsive": True, "scrollZoom": False})
     with tabdetail:
         st.markdown("**Sembolik ifade ve integral ayrıntıları**")
         st.latex(r"V=\pi\int_a^b [f(x)]^2\,dx")
@@ -421,6 +453,7 @@ def render_math_workspace():
                 st.session_state["math_single_result"] = result
                 st.session_state["math_single_error"] = ""
             except Exception as exc:
+                st.session_state["math_single_result"] = None
                 st.session_state["math_single_error"] = str(exc)
         if st.session_state.get("math_single_error"):
             st.error(st.session_state["math_single_error"])
@@ -485,6 +518,7 @@ def render_math_workspace():
                 st.session_state["math_double_result"] = result
                 st.session_state["math_double_error"] = ""
             except Exception as exc:
+                st.session_state["math_double_result"] = None
                 st.session_state["math_double_error"] = str(exc)
         if st.session_state.get("math_double_error"):
             st.error(st.session_state["math_double_error"])
@@ -506,11 +540,11 @@ def render_math_workspace():
             with t_surface:
                 surface = go.Figure(go.Surface(x=result["xv"], y=result["yv"], z=result["Z"], colorscale="Viridis", colorbar=dict(title="z"), contours={"z": {"show": True, "usecolormap": True, "project_z": True}}))
                 surface.update_layout(height=560, margin=dict(l=0, r=0, t=10, b=0), scene=dict(aspectmode="auto", xaxis_title="x", yaxis_title="y", zaxis_title="z=f(x,y)"))
-                st.plotly_chart(surface, use_container_width=True, config={"displaylogo": False, "responsive": True, "scrollZoom": True})
+                st.plotly_chart(surface, use_container_width=True, config={"displaylogo": False, "responsive": True, "scrollZoom": False})
             with t_contour:
                 contour = go.Figure(go.Contour(x=result["xv"], y=result["yv"], z=result["Z"], colorscale="Viridis", contours=dict(showlabels=True)))
                 contour.update_layout(height=500, xaxis_title="x", yaxis_title="y", yaxis=dict(scaleanchor="x", scaleratio=1))
-                st.plotly_chart(contour, use_container_width=True)
+                st.plotly_chart(contour, use_container_width=True, config={"displaylogo": False, "responsive": True, "scrollZoom": False})
             with t_export:
                 try:
                     triangles = c.yuzey_stl_ucgenleri_2b(result, float(st.session_state.math_2d_scale))
@@ -533,33 +567,24 @@ def render_gemini_workspace():
     st.title("Gemini API")
     st.caption("Google Gemini, matematik sorusundan fonksiyon türünü ve sınırları çıkarır. Son hesaplamayı Math Lab'in SymPy motoru yapar.")
     key = get_gemini_key()
-    model = st.text_input("Gemini model", key="gemini_model", help="Varsayılan model: gemini-3.8-flash")
-    api_left, api_right = st.columns([1, 2])
-    with api_left:
-        if key:
-            st.success("API anahtarı tanımlı")
-        else:
-            st.warning("API anahtarı eksik")
-    with api_right:
-        st.caption("Kalıcı anahtar için Streamlit Cloud → App settings → Secrets alanında GEMINI_API_KEY tanımlanmalıdır.")
-
-    if st.button("Gemini bağlantısını test et", type="secondary", disabled=not bool(key)):
-        try:
-            with st.spinner("Gemini bağlantısı kontrol ediliyor..."):
-                response_text = gemini.test_connection(key, model)
-            st.success(f"Gemini bağlantısı başarılı. Yanıt: {response_text[:200]}")
-        except Exception as exc:
-            st.error(f"Gemini bağlantı testi başarısız: {exc}")
-
+    model = st.session_state["gemini_model"].strip()
+    if key:
+        st.success("API anahtarı hazır · Model: " + (model or gemini.DEFAULT_MODEL))
+    else:
+        st.warning("Sağ üstteki Ayarlar bölümünden Gemini bağlantısı oluşturun.")
+    st.caption("Anahtar, model ve bağlantı testi sağ üstteki Ayarlar panelinde bulunur.")
     st.divider()
     st.subheader("Gemini ile fotoğraf veya metinden matematik verisi çıkar")
+    st.caption("Analiz için soru metni ve varsa fotoğraf Google Gemini API hizmetine gönderilir. Kişisel veya gizli bilgi yüklemeyin.")
     with st.form("gemini_question_form"):
-        question = st.text_area("Matematik sorusu", key="gemini_question", height=130, placeholder="Örnek: f(x,y)=x^2+y^2 fonksiyonunu x ve y -3 ile 3 arasında inceleyin.")
+        question = st.text_area("Matematik sorusu", key="gemini_question", height=130, max_chars=12000, placeholder="Örnek: f(x,y)=x^2+y^2 fonksiyonunu x ve y -3 ile 3 arasında inceleyin.")
         image_file = st.file_uploader("Gemini'ye gönderilecek soru fotoğrafı (isteğe bağlı)", type=["png", "jpg", "jpeg", "webp"], key="gemini_image_upload")
         submitted = st.form_submit_button("Gemini ile soruyu analiz et", type="primary", use_container_width=True)
     if submitted:
+        st.session_state["gemini_parsed"] = None
+        st.session_state["gemini_import_note"] = ""
         if not key:
-            st.error("Önce sol menüdeki Gemini API bağlantısı alanına anahtar girin veya Streamlit Secrets'e GEMINI_API_KEY ekleyin.")
+            st.error("Önce sağ üstteki Ayarlar panelinden API anahtarını kaydedin veya sunucu anahtarını etkinleştirin.")
         else:
             image_bytes = image_file.getvalue() if image_file is not None else None
             image_mime = getattr(image_file, "type", None) if image_file is not None else None
@@ -569,7 +594,7 @@ def render_gemini_workspace():
                 st.session_state["gemini_parsed"] = parsed
                 st.success("Soru alanları çıkarıldı. Matematiksel sonuçlar aktarım sonrası Math Lab motorunda hesaplanır.")
             except Exception as exc:
-                st.error(f"Gemini soruyu analiz edemedi: {exc}")
+                st.error("Gemini soruyu analiz edemedi: " + safe_api_error(exc))
     parsed = st.session_state.get("gemini_parsed")
     if parsed:
         st.subheader("Gemini'nin çıkardığı alanlar")
@@ -578,7 +603,8 @@ def render_gemini_workspace():
             st.json(parsed)
         with c2:
             mode_label = {"single": "Tek fonksiyon f(x)", "double": "Çift değişkenli f(x,y)", "rotational": "Dönel cisim ve STL", "unknown": "Belirsiz"}.get(parsed.get("mode"), "Belirsiz")
-            st.metric("Algılanan soru türü", mode_label)
+            st.caption("Algılanan soru türü")
+            st.subheader(mode_label)
             st.write("**Fonksiyon:**", parsed.get("function") or "Bulunamadı")
             st.write("**İşlem:**", parsed.get("task") or "Belirlenemedi")
             st.write("**Not:**", parsed.get("notes") or "Yok")
@@ -596,7 +622,7 @@ def render_gemini_workspace():
 GEMINI_API_KEY = \"Google AI Studio anahtarınız\"
 ```
 
-Kaydedince uygulamayı yeniden başlatın. Anahtarı GitHub dosyalarına, README'ye veya herkese açık koda yazmayın. Sol menüdeki parola kutusu yalnızca geçerli oturum için geçici giriş sağlar."""
+Kaydedince uygulamayı yeniden başlatın. Anahtarı GitHub dosyalarına, README'ye veya herkese açık koda yazmayın. Sağ üstteki Ayarlar panelindeki parola kutusu yalnızca geçerli oturum için geçici giriş sağlar."""
         )
 
 

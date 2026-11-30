@@ -73,6 +73,10 @@ def analyze_question(
     """
     if not api_key or not api_key.strip():
         raise ValueError("Gemini API anahtarı girilmemiş.")
+    if len(question_text or "") > 12000:
+        raise ValueError("Soru metni çok uzun (en fazla 12000 karakter).")
+    if image_bytes and (len(image_bytes) > 10 * 1024 * 1024 or image_mime_type not in {"image/png", "image/jpeg", "image/webp"}):
+        raise ValueError("Görsel PNG, JPEG veya WEBP biçiminde ve en fazla 10 MB olmalı.")
     if not (question_text or "").strip() and not image_bytes:
         raise ValueError("Bir soru metni yazın veya soru görseli yükleyin.")
 
@@ -112,8 +116,27 @@ def analyze_question(
         data = json.loads(raw)
         if not isinstance(data, dict):
             raise ValueError("Gemini yanıtı beklenen JSON nesnesi biçiminde değil.")
-        return data
+        return validate_question(data)
     finally:
         close = getattr(client, "close", None)
         if callable(close):
             close()
+
+
+def validate_question(data: dict[str, Any]) -> dict[str, str]:
+    """Model cevabını güvenli ve öngörülebilir arayüz girdilerine dönüştürür."""
+    if not isinstance(data, dict):
+        raise ValueError("Gemini yanıtı nesne olmalı.")
+    result = {}
+    for field in QUESTION_SCHEMA["required"]:
+        value = data.get(field)
+        if not isinstance(value, str):
+            raise ValueError("Gemini yanıtında zorunlu alan eksik veya geçersiz.")
+        limit = 4000 if field == "notes" else 400
+        if len(value) > limit:
+            raise ValueError("Gemini yanıt alanı çok uzun.")
+        choices = QUESTION_SCHEMA["properties"][field].get("enum")
+        if choices and value not in choices:
+            raise ValueError("Gemini yanıt türü geçersiz.")
+        result[field] = value.strip()
+    return result

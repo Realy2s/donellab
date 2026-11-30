@@ -16,27 +16,22 @@ import re
 import struct
 import numpy as np
 import sympy as sp
-from sympy.parsing.sympy_parser import (
-    parse_expr, standard_transformations,
-    implicit_multiplication_application, convert_xor)
-
 x = sp.Symbol("x")
-
-# Kullanıcının "2x", "x^2", "sin x" gibi yazmasına izin veren kurallar
-DONUSUM = standard_transformations + (implicit_multiplication_application, convert_xor)
-IZINLI = {"pi": sp.pi, "e": sp.E, "x": x, "sqrt": sp.sqrt, "sin": sp.sin, "cos": sp.cos,
-          "tan": sp.tan, "exp": sp.exp, "ln": sp.log, "log": sp.log, "abs": sp.Abs}
 
 
 def ifade_oku(metin):
-    """'x^2+1' gibi yazıyı sympy ifadesine çevirir."""
-    metin = metin.replace("π", "pi").replace("²", "^2").replace("³", "^3")
-    return parse_expr(metin, local_dict=IZINLI, transformations=DONUSUM)
+    """Dönel cisim için de izin listeli, eval kullanmayan ayrıştırıcı."""
+    return ifade_oku_1b(metin)
 
 
 def sayi_oku(metin):
-    """'3', 'pi', '2*pi' gibi sınır yazısını sympy sayısına çevirir."""
-    return sp.sympify(ifade_oku(str(metin)))
+    """Sınırlar yalnızca sonlu gerçek matematiksel sayılar olabilir."""
+    value = ifade_oku_1b(str(metin))
+    if value.free_symbols or value.is_real is not True or value.is_finite is not True:
+        raise ValueError("Sınırlar sonlu gerçek sayı olmalı.")
+    if not math.isfinite(float(value)):
+        raise ValueError("Sınırlar çok büyük.")
+    return value
 
 
 # --------------------------------------------------------------------------
@@ -65,7 +60,9 @@ def _ast_2b_cevir(node):
     if isinstance(node, ast.Constant):
         if isinstance(node.value, bool) or not isinstance(node.value, (int, float)):
             raise ValueError("Yalnızca sayısal sabitler kullanılabilir.")
-        return sp.sympify(node.value)
+        if not math.isfinite(float(node.value)) or abs(node.value) > 10**12:
+            raise ValueError("Sayısal sabit çok büyük veya sonlu değil.")
+        return sp.Rational(str(node.value))
     if isinstance(node, ast.Name):
         if node.id == "x":
             return x2
@@ -73,12 +70,12 @@ def _ast_2b_cevir(node):
             return y2
         if node.id in _2B_SABITLER:
             return _2B_SABITLER[node.id]
-        if node.id in _2B_FONKSIYONLAR:
-            return _2B_FONKSIYONLAR[node.id]
         raise ValueError(f"İzin verilmeyen isim: {node.id}")
     if isinstance(node, ast.BinOp):
         sol = _ast_2b_cevir(node.left)
         sag = _ast_2b_cevir(node.right)
+        if isinstance(node.op, ast.Pow) and sag.is_number and (sag.is_real is not True or abs(float(sag)) > 100):
+            raise ValueError("Sayısal üs sınırı aşıldı (100).")
         islemler = {
             ast.Add: lambda a, b: a + b,
             ast.Sub: lambda a, b: a - b,
@@ -123,6 +120,8 @@ def ifade_oku_2b(metin):
     ifade = re.sub(r"^\s*f\s*\(\s*x\s*,\s*y\s*\)\s*=", "", ifade, flags=re.I)
     if len(ifade) > 400:
         raise ValueError("Fonksiyon ifadesi çok uzun. Daha kısa bir ifade girin.")
+    ifade = re.sub(r"\b(sin|cos|tan|sqrt|exp|ln|log|abs)\s+([xy])\b", r"\1(\2)", ifade)
+    ifade = re.sub(r"(?<=\d)(?=pi\b|e\b(?![+-]\d)|(?:sin|cos|tan|sqrt|exp|ln|log|abs)\()", "*", ifade)
     # Temel örtük çarpma desteği: 2x, 3xy, xy, x(...), 2(...), (...)(...)
     ifade = re.sub(r"(?<=[0-9])(?=[xy])", "*", ifade)
     ifade = re.sub(r"(?<=[xy])(?=[xy])", "*", ifade)
@@ -144,12 +143,12 @@ def ifade_oku_2b(metin):
 
 def hesapla_2b(f_metin, x_min, x_max, y_min, y_max, n_nokta=61):
     """İki değişkenli yüzeyin gridini, türevlerini ve sayısal analizini üretir."""
-    if not (x_max > x_min and y_max > y_min):
+    if not all(math.isfinite(float(v)) for v in (x_min, x_max, y_min, y_max)) or not (x_max > x_min and y_max > y_min):
         raise ValueError("x ve y için bitiş değeri başlangıç değerinden büyük olmalı.")
-    n_nokta = int(max(25, min(150, n_nokta)))
+    n_nokta = int(max(25, min(151, n_nokta)))
     # Bileşik Simpson 1/3 kuralı için alt aralık sayısı çift olmalı.
     if (n_nokta - 1) % 2:
-        n_nokta = n_nokta + 1 if n_nokta < 150 else n_nokta - 1
+        n_nokta = n_nokta + 1 if n_nokta < 151 else n_nokta - 1
     f = ifade_oku_2b(f_metin)
     fx = sp.diff(f, x2)
     fy = sp.diff(f, y2)
@@ -264,20 +263,39 @@ def yuzey_stl_ucgenleri_2b(s, birim_mm=5.0):
 # --------------------------------------------------------------------------
 # 2. HESAP
 # --------------------------------------------------------------------------
+def _check_singularities(f, variable, a, b):
+    """Tespit edilebilen tekilliklerde yanıltıcı sonlu integral üretme."""
+    try:
+        points = sp.singularities(f, variable).intersect(sp.Interval(a, b))
+    except (NotImplementedError, ValueError, TypeError):
+        return
+    if isinstance(points, sp.FiniteSet) and len(points):
+        raise ValueError("Fonksiyon bu aralıkta tekillik içeriyor; aralığı değiştirin.")
+
+
 def hesapla(f_metin, a_metin, b_metin, n_disk=6):
     """Bütün sayısal ve sembolik sonuçları bir sözlükte toplar."""
     f = ifade_oku(f_metin)
     a = sayi_oku(a_metin)
     b = sayi_oku(b_metin)
     af, bf = float(a), float(b)
+    if not isinstance(n_disk, int) or not 1 <= n_disk <= 100:
+        raise ValueError("Disk sayısı 1 ile 100 arasında olmalı.")
     if not bf > af:
         raise ValueError("b, a'dan büyük olmalı.")
 
+    _check_singularities(f, x, a, b)
     fn = sp.lambdify(x, f, "numpy")           # sympy ifadesini hızlı sayısal fonksiyona çevir
 
     def F(xs):                                  # dizi de, tek sayı da kabul eden güvenli sürüm
-        v = np.asarray(fn(np.asarray(xs, dtype=float)), dtype=float)
-        return np.broadcast_to(v, np.shape(xs)).copy()
+        with np.errstate(all="ignore"):
+            raw = np.asarray(fn(np.asarray(xs, dtype=float)))
+        if np.iscomplexobj(raw) and np.any(np.imag(raw) != 0):
+            raise ValueError("Karmaşık fonksiyon değerleri desteklenmez.")
+        v = np.broadcast_to(np.asarray(np.real(raw), dtype=float), np.shape(xs)).copy()
+        if not np.all(np.isfinite(v)):
+            raise ValueError("Fonksiyon seçilen aralıkta sonlu değil.")
+        return v
 
     # Profil: eğriyi 101 noktada örnekle. Yarıçap = |f(x)| (yarıçap negatif olamaz)
     xs = np.linspace(af, bf, 101)
@@ -292,13 +310,13 @@ def hesapla(f_metin, a_metin, b_metin, n_disk=6):
     hacim_sem = alan_sem = None
     try:
         hacim_sem = sp.simplify(sp.integrate(sp.pi * f**2, (x, a, b)))
-        if hacim_sem.has(sp.Integral) or hacim_sem.has(sp.zoo) or hacim_sem.has(sp.nan):
+        if hacim_sem.has(sp.Integral, sp.zoo, sp.nan, sp.oo, -sp.oo):
             hacim_sem = None
     except Exception:
         hacim_sem = None
     try:
         alan_sem = sp.simplify(sp.integrate(f, (x, a, b)))
-        if alan_sem.has(sp.Integral) or alan_sem.has(sp.zoo) or alan_sem.has(sp.nan):
+        if alan_sem.has(sp.Integral, sp.zoo, sp.nan, sp.oo, -sp.oo):
             alan_sem = None
     except Exception:
         alan_sem = None
@@ -314,6 +332,8 @@ def hesapla(f_metin, a_metin, b_metin, n_disk=6):
     h = (bf - af) / K
     hacim_say = float(np.sum(w * np.pi * F(xk) ** 2) * h / 3)
     alan_say = float(np.sum(w * F(xk)) * h / 3)
+    if not all(math.isfinite(v) for v in (hacim_say, alan_say)):
+        raise ValueError("Hesaplama sayısal sınırları aştı.")
 
     # İnce diskler (orta nokta kuralı): disk k'nın yarıçapı = |f(orta nokta)|
     dh = (bf - af) / n_disk
@@ -552,7 +572,9 @@ def _ast_1b_cevir(node):
     if isinstance(node, ast.Constant):
         if isinstance(node.value, bool) or not isinstance(node.value, (int, float)):
             raise ValueError("Yalnızca sayısal sabitler kullanılabilir.")
-        return sp.sympify(node.value)
+        if not math.isfinite(float(node.value)) or abs(node.value) > 10**12:
+            raise ValueError("Sayısal sabit çok büyük veya sonlu değil.")
+        return sp.Rational(str(node.value))
     if isinstance(node, ast.Name):
         if node.id == "x":
             return x1
@@ -560,12 +582,12 @@ def _ast_1b_cevir(node):
             return sp.pi
         if node.id == "e":
             return sp.E
-        if node.id in _1B_FONKSIYONLAR:
-            return _1B_FONKSIYONLAR[node.id]
         raise ValueError(f"İzin verilmeyen isim: {node.id}")
     if isinstance(node, ast.BinOp):
         a = _ast_1b_cevir(node.left)
         b = _ast_1b_cevir(node.right)
+        if isinstance(node.op, ast.Pow) and b.is_number and (b.is_real is not True or abs(float(b)) > 100):
+            raise ValueError("Sayısal üs sınırı aşıldı (100).")
         ops = {
             ast.Add: lambda: a + b,
             ast.Sub: lambda: a - b,
@@ -601,6 +623,8 @@ def ifade_oku_1b(metin):
     ifade = ifade.replace("−", "-").replace("×", "*").replace("·", "*").replace("÷", "/")
     ifade = re.sub(r"^\s*f\s*\(\s*x\s*\)\s*=", "", ifade, flags=re.I)
     ifade = ifade.replace("^", "**")
+    ifade = re.sub(r"\b(sin|cos|tan|sqrt|exp|ln|log|abs)\s+x\b", r"\1(x)", ifade)
+    ifade = re.sub(r"(?<=\d)(?=pi\b|e\b(?![+-]\d)|(?:sin|cos|tan|sqrt|exp|ln|log|abs)\()", "*", ifade)
     ifade = re.sub(r"(?<=[0-9])(?=x)", "*", ifade)
     ifade = re.sub(r"(?<=x)(?=x)", "*", ifade)
     ifade = re.sub(r"(?<=[x0-9])(?=\()", "*", ifade)
@@ -620,8 +644,8 @@ def hesapla_1b(f_metin, a_metin, b_metin, n_nokta=1001):
     """f(x) için türev, ters türev, belirli integral, alan ve grafik verisi."""
     f = ifade_oku_1b(f_metin)
     try:
-        a = float(sayi_oku(a_metin))
-        b = float(sayi_oku(b_metin))
+        a_sem, b_sem = sayi_oku(a_metin), sayi_oku(b_metin)
+        a, b = float(a_sem), float(b_sem)
     except Exception as hata:
         raise ValueError("Alt ve üst sınırlar sayı veya pi içeren ifade olmalı.") from hata
     if not np.isfinite(a) or not np.isfinite(b) or not b > a:
@@ -629,9 +653,16 @@ def hesapla_1b(f_metin, a_metin, b_metin, n_nokta=1001):
     n_nokta = int(max(101, min(5001, n_nokta)))
     if n_nokta % 2 == 0:
         n_nokta += 1
+    _check_singularities(f, x1, a_sem, b_sem)
     turev = sp.simplify(sp.diff(f, x1))
-    ters_turev = sp.integrate(f, x1)
-    belirli_sem = sp.simplify(sp.integrate(f, (x1, a, b)))
+    try:
+        ters_turev = sp.integrate(f, x1)
+    except Exception:
+        ters_turev = None
+    try:
+        belirli_sem = sp.simplify(sp.integrate(f, (x1, a_sem, b_sem)))
+    except Exception:
+        belirli_sem = None
     fn = sp.lambdify(x1, f, modules=["numpy"])
     xs = np.linspace(a, b, n_nokta)
     try:
@@ -653,9 +684,9 @@ def hesapla_1b(f_metin, a_metin, b_metin, n_nokta=1001):
             belirli_float = integral_say
     except Exception:
         belirli_float = integral_say
-    if belirli_sem.has(sp.Integral) or belirli_sem.has(sp.nan) or belirli_sem.has(sp.zoo):
+    if belirli_sem is not None and (belirli_sem.has(sp.Integral, sp.nan, sp.zoo, sp.oo, -sp.oo)):
         belirli_sem = None
-    if ters_turev.has(sp.Integral) or ters_turev.has(sp.nan) or ters_turev.has(sp.zoo):
+    if ters_turev is not None and ters_turev.has(sp.Integral, sp.nan, sp.zoo, sp.oo, -sp.oo):
         ters_turev = None
     return {
         "f": f, "f_metin": f_metin, "turev": turev,
