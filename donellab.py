@@ -22,6 +22,93 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
+
+# -----------------------------------------------------------------------------
+# Hafif matematik temalı arka plan süslemeleri
+# NOT: Mevcut tema/arka plan rengi değiştirilmez; yalnızca saydam çizgi ve
+# geometrik şekiller katmanı eklenir.
+# -----------------------------------------------------------------------------
+st.markdown(
+    """
+    <style>
+    /* Renk paletine ve Streamlit tema arka planına dokunmadan dekor katmanı. */
+    .stApp {
+        position: relative;
+        isolation: isolate;
+    }
+    .stApp::before {
+        content: "";
+        position: fixed;
+        inset: 0;
+        z-index: 0;
+        pointer-events: none;
+        opacity: 1;
+        background-image:
+            /* Sol üstte ince eş merkezli halkalar */
+            radial-gradient(circle at 11% 17%,
+                transparent 0 54px,
+                rgba(72, 201, 176, .105) 55px 56px,
+                transparent 57px 91px,
+                rgba(72, 201, 176, .055) 92px 93px,
+                transparent 94px 128px),
+            /* Sağ tarafta büyük, düşük kontrastlı bir geometri halkası */
+            radial-gradient(circle at 91% 31%,
+                transparent 0 82px,
+                rgba(104, 160, 220, .085) 83px 84px,
+                transparent 85px 126px,
+                rgba(104, 160, 220, .045) 127px 128px,
+                transparent 129px 171px),
+            /* Alt bölümde yarım daire hissi veren halkalar */
+            radial-gradient(circle at 42% 112%,
+                transparent 0 105px,
+                rgba(72, 201, 176, .055) 106px 107px,
+                transparent 108px 157px,
+                rgba(72, 201, 176, .035) 158px 159px,
+                transparent 160px),
+            /* Çok hafif noktalı koordinat dokusu */
+            radial-gradient(circle, rgba(118, 167, 194, .10) 1px, transparent 1.6px);
+        background-size: auto, auto, auto, 42px 42px;
+        background-position: center, center, center, 0 0;
+        background-repeat: no-repeat, no-repeat, no-repeat, repeat;
+    }
+    /* Dekor katmanı içeriğin ve menülerin arkasında kalır. */
+    .stApp [data-testid="stAppViewContainer"],
+    .stApp [data-testid="stSidebar"] {
+        position: relative;
+        z-index: 1;
+    }
+    /* İnce, düşük belirginlikte köşe çizgileri; arka plan rengini kapatmaz. */
+    .stApp [data-testid="stAppViewContainer"]::after {
+        content: "";
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: 0;
+        opacity: .34;
+        background-image:
+            linear-gradient(135deg, transparent 0 49.92%, rgba(85, 171, 184, .055) 50%, transparent 50.08%),
+            linear-gradient(45deg, transparent 0 49.94%, rgba(113, 151, 205, .04) 50%, transparent 50.06%);
+        background-size: 390px 390px, 520px 520px;
+        background-position: 8% 14%, 96% 88%;
+        background-repeat: no-repeat;
+    }
+    @media (max-width: 700px) {
+        .stApp::before {
+            opacity: .78;
+            background-size: auto, auto, auto, 50px 50px;
+        }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .stApp::before, .stApp [data-testid="stAppViewContainer"]::after {
+            transition: none !important;
+            animation: none !important;
+        }
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
 # -----------------------------------------------------------------------------
 # Başlangıç ve ortak ayarlar
 # -----------------------------------------------------------------------------
