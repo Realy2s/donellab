@@ -285,7 +285,7 @@ def render_rotational_workspace():
         st.subheader("Dönel cisim sorusunu yazın")
         st.caption(
             "Bu alan, x ekseni etrafında döndürülecek fonksiyonun hacmini ve STL modelini "
-            "hesaplamak içindir. Soruyu metin ve özel karaktersiz şekilde * + - / ^ vb. semboller ile yazılım dillerinin anlayacağı şekilde yazınız 
+            "hesaplamak içindir. Soruyu metin ve özel karaktersiz şekilde * + - / ^ vb. semboller ile yazılım dillerinin anlayacağı şekilde yazınız" 
         )
         st.text_area(
             "Dönel cisim sorusu",
