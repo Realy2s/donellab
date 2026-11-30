@@ -122,10 +122,82 @@ DEFAULTS = {
     "math_2d_ymin": -3.0, "math_2d_ymax": 3.0,
     "math_2d_n": 61, "math_2d_scale": 5.0,
     "gemini_key_input": "", "gemini_model": gemini.DEFAULT_MODEL,
+    "appearance_mode": "Sistem",
     "gemini_question": "", "gemini_parsed": None,
 }
 for key, value in DEFAULTS.items():
     st.session_state.setdefault(key, value)
+# Eski sürümdeki menü etiketini yeni ada taşı.
+if st.session_state.get("main_section") == "Gemini API":
+    st.session_state["main_section"] = "Gemini Soru Analizi"
+
+# Görünüm tercihi yalnızca CSS katmanını değiştirir; hesaplama mantığına dokunmaz.
+appearance_mode = st.session_state.get("appearance_mode", "Sistem")
+if appearance_mode == "Koyu":
+    st.markdown(
+        """
+        <style>
+        .stApp, [data-testid="stAppViewContainer"], [data-testid="stSidebar"] {
+            background-color: #0d1726 !important;
+            color: #e7edf5 !important;
+            color-scheme: dark;
+        }
+        [data-testid="stHeader"] { background: rgba(13,23,38,.82) !important; }
+        .stApp p, .stApp label, .stApp h1, .stApp h2, .stApp h3,
+        .stApp h4, .stApp li, .stApp [data-testid="stMarkdownContainer"] {
+            color: #e7edf5;
+        }
+        .stApp input, .stApp textarea,
+        .stApp [data-baseweb="select"] > div,
+        .stApp [data-testid="stNumberInput"] input {
+            background-color: #17263a !important;
+            color: #f3f6fb !important;
+            border-color: rgba(145,170,200,.35) !important;
+        }
+        .stApp [data-testid="stMetric"] {
+            background: rgba(23,38,58,.60);
+            border: 1px solid rgba(145,170,200,.18);
+            border-radius: 12px;
+            padding: .65rem .8rem;
+        }
+        .stApp [data-testid="stTabs"] button { color: #dce7f5 !important; }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+elif appearance_mode == "Açık":
+    st.markdown(
+        """
+        <style>
+        .stApp, [data-testid="stAppViewContainer"] {
+            background-color: #f4f7fb !important;
+            color: #1e293b !important;
+            color-scheme: light;
+        }
+        [data-testid="stSidebar"] { background-color: #eaf0f7 !important; color: #1e293b !important; }
+        [data-testid="stHeader"] { background: rgba(244,247,251,.88) !important; }
+        .stApp p, .stApp label, .stApp h1, .stApp h2, .stApp h3,
+        .stApp h4, .stApp li, .stApp [data-testid="stMarkdownContainer"] {
+            color: #1e293b;
+        }
+        .stApp input, .stApp textarea,
+        .stApp [data-baseweb="select"] > div,
+        .stApp [data-testid="stNumberInput"] input {
+            background-color: #ffffff !important;
+            color: #172033 !important;
+            border-color: rgba(71,85,105,.25) !important;
+        }
+        .stApp [data-testid="stMetric"] {
+            background: rgba(255,255,255,.78);
+            border: 1px solid rgba(71,85,105,.16);
+            border-radius: 12px;
+            padding: .65rem .8rem;
+        }
+        .stApp [data-testid="stTabs"] button { color: #1e293b !important; }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 def get_gemini_key() -> str:
@@ -245,25 +317,12 @@ with st.sidebar:
     st.caption("Ana menü")
     section = st.radio(
         "Bölüm seçin",
-        ["Dönel Cisim ve STL", "Matematik Hesaplama", "Gemini API"],
+        ["Dönel Cisim ve STL", "Matematik Hesaplama", "Gemini Soru Analizi", "Ayarlar"],
         key="main_section",
         label_visibility="collapsed",
     )
     st.divider()
-    with st.expander("Gemini API bağlantısı", expanded=False):
-        active_key = get_gemini_key()
-        if active_key:
-            st.success("API anahtarı bulundu")
-            st.caption("Kaynak: oturum girişi, Streamlit Secrets veya ortam değişkeni")
-        else:
-            st.warning("API anahtarı henüz tanımlanmadı")
-        st.text_input(
-            "Gemini API anahtarı (oturumluk)",
-            type="password",
-            key="gemini_key_input",
-            help="Anahtar yalnızca bu oturumda tutulur. Kalıcı kullanım için Streamlit Cloud Secrets bölümüne GEMINI_API_KEY ekleyin.",
-        )
-        st.caption("Google AI Studio anahtarınızı GitHub'a veya herkese açık koda koymayın.")
+    st.caption("Görünüm ve API bağlantısı Ayarlar bölümünde yönetilir.")
 
 # -----------------------------------------------------------------------------
 # SAYFA 1 — DÖNEL CİSİM VE STL (önceki ayrıntılı ekranın korunmuş akışı)
@@ -285,8 +344,7 @@ def render_rotational_workspace():
         st.subheader("Dönel cisim sorusunu yazın")
         st.caption(
             "Bu alan, x ekseni etrafında döndürülecek fonksiyonun hacmini ve STL modelini "
-            "hesaplamak içindir. Sorunuzu metin olarak girin. Fonksiyonu x^2 + 3*x + 1 "
-            "gibi; +, -, *, /, ^ ve parantez sembollerini kullanarak yazın."
+            "hesaplamak içindir. Soruyu metin olarak girin; görsel yükleme bu bölümde yoktur."
         )
         st.text_area(
             "Dönel cisim sorusu",
@@ -527,29 +585,84 @@ def render_math_workspace():
 
 
 # -----------------------------------------------------------------------------
-# SAYFA 3 — GEMINI API / GÖRSEL VE METİN SORUSU ÇÖZÜMLEME
+# SAYFA 3 — AYARLAR: GÖRÜNÜM VE GEMINI API
 # -----------------------------------------------------------------------------
-def render_gemini_workspace():
-    st.title("Gemini API")
-    st.caption("Google Gemini, matematik sorusundan fonksiyon türünü ve sınırları çıkarır. Son hesaplamayı Math Lab'in SymPy motoru yapar.")
-    key = get_gemini_key()
-    model = st.text_input("Gemini model", key="gemini_model", help="Varsayılan model: gemini-3.8-flash")
-    api_left, api_right = st.columns([1, 2])
-    with api_left:
-        if key:
-            st.success("API anahtarı tanımlı")
-        else:
-            st.warning("API anahtarı eksik")
-    with api_right:
-        st.caption("Kalıcı anahtar için Streamlit Cloud → App settings → Secrets alanında GEMINI_API_KEY tanımlanmalıdır.")
+def render_settings_workspace():
+    st.title("Ayarlar")
+    st.caption("Uygulama görünümünü ve Gemini bağlantısını buradan yönetin.")
 
-    if st.button("Gemini bağlantısını test et", type="secondary", disabled=not bool(key)):
+    st.subheader("Görünüm")
+    st.radio(
+        "Tema",
+        ["Sistem", "Koyu", "Açık"],
+        horizontal=True,
+        key="appearance_mode",
+        help="Sistem seçeneği cihaz/tarayıcı temasını izler. Koyu ve Açık seçenekleri Math Lab görünümünü değiştirir.",
+    )
+    current_theme = st.session_state.get("appearance_mode", "Sistem")
+    if current_theme == "Koyu":
+        st.info("Koyu tema seçili. Değişiklik bu oturumda uygulanır.")
+    elif current_theme == "Açık":
+        st.info("Açık tema seçili. Değişiklik bu oturumda uygulanır.")
+    else:
+        st.info("Sistem teması seçili. Tarayıcı/cihaz görünümü kullanılır.")
+
+    st.divider()
+    st.subheader("Gemini API bağlantısı")
+    st.write("Gemini, yazılı soruları ve yüklediğiniz soru görsellerini matematiksel alanlara ayırır. Hesaplamaları Math Lab'in matematik motoru yapar.")
+    st.text_input(
+        "Gemini API anahtarı",
+        type="password",
+        key="gemini_key_input",
+        help="Buraya girilen anahtar yalnızca mevcut oturumda tutulur. Kalıcı kullanım için Streamlit Cloud Secrets bölümünü kullanın.",
+    )
+    st.text_input(
+        "Gemini model adı",
+        key="gemini_model",
+        help="Varsayılan model: " + gemini.DEFAULT_MODEL,
+    )
+    key = get_gemini_key()
+    left, right = st.columns([1, 2])
+    with left:
+        if key:
+            st.success("API anahtarı bulundu")
+        else:
+            st.warning("API anahtarı henüz tanımlanmadı")
+    with right:
+        st.caption("Anahtar kaynağı: oturum girişi, Streamlit Secrets veya GEMINI_API_KEY ortam değişkeni.")
+
+    if st.button("Gemini bağlantısını test et", type="primary", disabled=not bool(key)):
         try:
             with st.spinner("Gemini bağlantısı kontrol ediliyor..."):
-                response_text = gemini.test_connection(key, model)
-            st.success(f"Gemini bağlantısı başarılı. Yanıt: {response_text[:200]}")
+                response_text = gemini.test_connection(key, st.session_state.get("gemini_model", gemini.DEFAULT_MODEL))
+            st.success("Gemini bağlantısı başarılı. Yanıt: " + response_text[:200])
         except Exception as exc:
             st.error(f"Gemini bağlantı testi başarısız: {exc}")
+
+    with st.expander("Gemini API anahtarını kalıcı tanımlama", expanded=not bool(key)):
+        st.markdown(
+            """Streamlit Cloud'da **App settings → Secrets** alanına şu satırı ekleyin:
+
+```toml
+GEMINI_API_KEY = "Google AI Studio anahtarınız"
+```
+
+Kaydedince uygulama yeniden başlatılır ve anahtar otomatik alınır. Anahtarı GitHub'a, Python dosyalarına veya herkese açık kodlara yazmayın."""
+        )
+
+
+# -----------------------------------------------------------------------------
+# SAYFA 4 — GEMINI SORU ANALİZİ / GÖRSEL VE METİN
+# -----------------------------------------------------------------------------
+def render_gemini_workspace():
+    st.title("Gemini ile Soru Analizi")
+    st.caption("Soruyu metin veya görselle Gemini'ye gönderin; çıkarılan fonksiyon ve sınırları ilgili hesaplama bölümüne aktarın.")
+    key = get_gemini_key()
+    model = st.session_state.get("gemini_model", gemini.DEFAULT_MODEL)
+    if key:
+        st.success("Gemini API bağlantı anahtarı tanımlı. Model ve bağlantı ayarları Ayarlar bölümünde.")
+    else:
+        st.warning("Gemini API anahtarı eksik. Önce Ayarlar bölümünden anahtar girin.")
 
     st.divider()
     st.subheader("Gemini ile fotoğraf veya metinden matematik verisi çıkar")
@@ -559,7 +672,7 @@ def render_gemini_workspace():
         submitted = st.form_submit_button("Gemini ile soruyu analiz et", type="primary", use_container_width=True)
     if submitted:
         if not key:
-            st.error("Önce sol menüdeki Gemini API bağlantısı alanına anahtar girin veya Streamlit Secrets'e GEMINI_API_KEY ekleyin.")
+            st.error("Önce Ayarlar bölümünden Gemini API anahtarını girin veya Streamlit Secrets alanına GEMINI_API_KEY ekleyin.")
         else:
             image_bytes = image_file.getvalue() if image_file is not None else None
             image_mime = getattr(image_file, "type", None) if image_file is not None else None
@@ -588,16 +701,6 @@ def render_gemini_workspace():
                 st.info(st.session_state["gemini_import_note"])
         else:
             st.warning("Fonksiyon türü belirsiz. Soruyu daha açık yazın veya daha net bir görsel yükleyin.")
-    with st.expander("API anahtarı nasıl tanımlanır?", expanded=not bool(key)):
-        st.markdown(
-            """Streamlit Cloud'da uygulamanın **Settings → Secrets** alanına şu satırı ekleyin:
-
-```toml
-GEMINI_API_KEY = \"Google AI Studio anahtarınız\"
-```
-
-Kaydedince uygulamayı yeniden başlatın. Anahtarı GitHub dosyalarına, README'ye veya herkese açık koda yazmayın. Sol menüdeki parola kutusu yalnızca geçerli oturum için geçici giriş sağlar."""
-        )
 
 
 # -----------------------------------------------------------------------------
@@ -607,5 +710,7 @@ if section == "Dönel Cisim ve STL":
     render_rotational_workspace()
 elif section == "Matematik Hesaplama":
     render_math_workspace()
-else:
+elif section == "Gemini Soru Analizi":
     render_gemini_workspace()
+else:
+    render_settings_workspace()
