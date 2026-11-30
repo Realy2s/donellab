@@ -288,7 +288,6 @@ def render_rotational_workspace():
             "hesaplamak içindir. Sorunuzu metin olarak girin. Fonksiyonu x^2 + 3*x + 1 "
             "gibi; +, -, *, /, ^ ve parantez sembollerini kullanarak yazın."
         )
-        )
         st.text_area(
             "Dönel cisim sorusu",
             key="soru_metni",
