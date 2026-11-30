@@ -285,7 +285,7 @@ with settings:
 with st.sidebar:
     st.title("MATH LAB")
     st.caption("Ana menü")
-    section = st.radio("Bölüm seçin", ["Dönel Cisim ve STL", "Matematik Hesaplama", "Gemini API"],
+    section = st.radio("Bölüm seçin", ["Dönel Cisim ve STL", "Matematik Hesaplama", "Problem Çözme"],
                        key="main_section", label_visibility="collapsed")
     st.divider()
     if st.session_state.get("gemini_import_note"):
@@ -564,7 +564,7 @@ def render_math_workspace():
 # SAYFA 3 — GEMINI API / GÖRSEL VE METİN SORUSU ÇÖZÜMLEME
 # -----------------------------------------------------------------------------
 def render_gemini_workspace():
-    st.title("Gemini API")
+    st.title("Problem Çözme")
     st.caption("Google Gemini, matematik sorusundan fonksiyon türünü ve sınırları çıkarır. Son hesaplamayı Math Lab'in SymPy motoru yapar.")
     key = get_gemini_key()
     model = st.session_state["gemini_model"].strip()
