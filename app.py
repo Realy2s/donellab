@@ -131,9 +131,13 @@ for key, value in DEFAULTS.items():
 if st.session_state.get("main_section") == "Gemini API":
     st.session_state["main_section"] = "Gemini Soru Analizi"
 
-# Görünüm tercihi yalnızca CSS katmanını değiştirir; hesaplama mantığına dokunmaz.
+# Görünüm tercihi:
+# Sistem ve Koyu aynı siyah/geometrik Math Lab görünümünü kullanır.
+# Açık tema yalnızca arayüz yüzeylerini ve metin kontrastını değiştirir;
+# .stApp::before ve ::after dekor katmanları yukarıdaki sabit CSS olarak kalır.
 appearance_mode = st.session_state.get("appearance_mode", "Sistem")
-if appearance_mode == "Koyu":
+
+if appearance_mode in ("Sistem", "Koyu"):
     st.markdown(
         """
         <style>
@@ -142,58 +146,265 @@ if appearance_mode == "Koyu":
             color: #e7edf5 !important;
             color-scheme: dark;
         }
-        [data-testid="stHeader"] { background: rgba(13,23,38,.82) !important; }
+        [data-testid="stHeader"] { background: rgba(13,23,38,.86) !important; }
+        .stApp .block-container { background: transparent !important; }
         .stApp p, .stApp label, .stApp h1, .stApp h2, .stApp h3,
-        .stApp h4, .stApp li, .stApp [data-testid="stMarkdownContainer"] {
+        .stApp h4, .stApp h5, .stApp li,
+        .stApp [data-testid="stMarkdownContainer"],
+        .stApp [data-testid="stWidgetLabel"] {
             color: #e7edf5;
         }
+        .stApp [data-testid="stCaptionContainer"],
+        .stApp small { color: #aab8c9 !important; }
         .stApp input, .stApp textarea,
+        .stApp [data-baseweb="input"] > div,
+        .stApp [data-baseweb="textarea"] > div,
         .stApp [data-baseweb="select"] > div,
         .stApp [data-testid="stNumberInput"] input {
             background-color: #17263a !important;
             color: #f3f6fb !important;
-            border-color: rgba(145,170,200,.35) !important;
+            border-color: rgba(145,170,200,.38) !important;
         }
+        .stApp input::placeholder, .stApp textarea::placeholder { color: #aab8c9 !important; }
         .stApp [data-testid="stMetric"] {
-            background: rgba(23,38,58,.60);
-            border: 1px solid rgba(145,170,200,.18);
+            background: rgba(23,38,58,.72) !important;
+            border: 1px solid rgba(145,170,200,.22) !important;
             border-radius: 12px;
             padding: .65rem .8rem;
         }
-        .stApp [data-testid="stTabs"] button { color: #dce7f5 !important; }
+        .stApp [data-testid="stMetricLabel"], .stApp [data-testid="stMetricValue"],
+        .stApp [data-testid="stMetricDelta"] { color: #e7edf5 !important; }
+        .stApp [data-testid="stTabs"] [role="tab"] { color: #dce7f5 !important; }
+        .stApp [data-testid="stTabs"] [role="tab"][aria-selected="true"] {
+            color: #70d9c7 !important;
+            border-bottom-color: #35b9a5 !important;
+        }
+        .stApp [data-testid="stExpander"] details,
+        .stApp [data-testid="stExpander"] summary {
+            background: rgba(23,38,58,.58) !important;
+            color: #e7edf5 !important;
+            border-color: rgba(145,170,200,.22) !important;
+        }
+        .stApp [data-testid="stExpander"] [data-testid="stMarkdownContainer"] * { color: #e7edf5; }
+        .stApp [data-testid="stDataFrame"], .stApp table {
+            color: #e7edf5 !important;
+        }
+        .stApp [data-testid="stFileUploader"] section {
+            background: rgba(23,38,58,.55) !important;
+            border-color: rgba(145,170,200,.38) !important;
+        }
+        .stApp [data-testid="stFileUploader"] section, 
+        .stApp [data-testid="stFileUploader"] section * { color: #e7edf5 !important; }
+        .stApp [data-testid="stAlert"] { border-radius: 12px; }
+        .stApp .mathlab-hero {
+            color: #edf5ff !important;
+            background: linear-gradient(115deg, rgba(20,65,88,.48), rgba(15,28,45,.62));
+            border: 1px solid rgba(110,160,190,.30);
+        }
+        .stApp .mathlab-hero .mathlab-kicker { color: #48c9b0 !important; }
+        .stApp .stButton > button[kind="primary"],
+        .stApp .stFormSubmitButton > button[kind="primary"],
+        .stApp .stDownloadButton > button,
+        .stApp button[data-testid="stBaseButton-primary"] {
+            background: #147d72 !important;
+            color: #ffffff !important;
+            border: 1px solid #26988a !important;
+        }
+        .stApp .stButton > button[kind="primary"]:hover,
+        .stApp .stFormSubmitButton > button[kind="primary"]:hover,
+        .stApp .stDownloadButton > button:hover,
+        .stApp button[data-testid="stBaseButton-primary"]:hover {
+            background: #1b9587 !important;
+            border-color: #43b6a6 !important;
+        }
+        .stApp [data-baseweb="popover"], .stApp [role="listbox"] {
+            background: #17263a !important;
+            color: #f3f6fb !important;
+        }
+        .stApp [role="option"] { color: #f3f6fb !important; }
         </style>
         """,
         unsafe_allow_html=True,
     )
-elif appearance_mode == "Açık":
+else:  # Açık tema
     st.markdown(
         """
         <style>
+        /* Ana yüzeyler: açık gri-beyaz, sabit geometrik dekor arkada kalır. */
         .stApp, [data-testid="stAppViewContainer"] {
             background-color: #f4f7fb !important;
-            color: #1e293b !important;
+            color: #172033 !important;
             color-scheme: light;
         }
-        [data-testid="stSidebar"] { background-color: #eaf0f7 !important; color: #1e293b !important; }
-        [data-testid="stHeader"] { background: rgba(244,247,251,.88) !important; }
-        .stApp p, .stApp label, .stApp h1, .stApp h2, .stApp h3,
-        .stApp h4, .stApp li, .stApp [data-testid="stMarkdownContainer"] {
-            color: #1e293b;
+        [data-testid="stSidebar"] {
+            background-color: #eaf0f7 !important;
+            color: #172033 !important;
+            border-right: 1px solid #d3deea !important;
         }
+        [data-testid="stHeader"] { background: rgba(244,247,251,.94) !important; }
+        .stApp .block-container { background: transparent !important; }
+
+        /* Metinler: hiçbir başlık veya widget etiketi beyaz kalmasın. */
+        .stApp, .stApp p, .stApp label, .stApp h1, .stApp h2,
+        .stApp h3, .stApp h4, .stApp h5, .stApp li,
+        .stApp [data-testid="stMarkdownContainer"],
+        .stApp [data-testid="stMarkdownContainer"] p,
+        .stApp [data-testid="stMarkdownContainer"] span,
+        .stApp [data-testid="stMarkdownContainer"] li,
+        .stApp [data-testid="stMarkdownContainer"] strong,
+        .stApp [data-testid="stWidgetLabel"],
+        .stApp [data-testid="stWidgetLabel"] p,
+        .stApp [data-testid="stRadio"] label,
+        .stApp [data-testid="stCheckbox"] label {
+            color: #172033 !important;
+        }
+        .stApp [data-testid="stCaptionContainer"],
+        .stApp [data-testid="stCaptionContainer"] *,
+        .stApp small { color: #526174 !important; }
+        .stApp a { color: #075e9b !important; }
+        .stApp code, .stApp pre {
+            color: #263449 !important;
+            background-color: #e9eff6 !important;
+            border-color: #d5dfeb !important;
+        }
+
+        /* Text alanları, sayısal girişler ve seçim kutuları. */
         .stApp input, .stApp textarea,
+        .stApp [data-baseweb="input"] > div,
+        .stApp [data-baseweb="textarea"] > div,
         .stApp [data-baseweb="select"] > div,
         .stApp [data-testid="stNumberInput"] input {
             background-color: #ffffff !important;
             color: #172033 !important;
-            border-color: rgba(71,85,105,.25) !important;
+            -webkit-text-fill-color: #172033 !important;
+            border-color: #b9c8d8 !important;
+            box-shadow: none !important;
         }
+        .stApp input::placeholder, .stApp textarea::placeholder {
+            color: #68788c !important;
+            -webkit-text-fill-color: #68788c !important;
+            opacity: 1 !important;
+        }
+        .stApp [data-baseweb="select"] *,
+        .stApp [data-baseweb="input"] *,
+        .stApp [data-baseweb="textarea"] * { color: #172033 !important; }
+        .stApp [data-baseweb="select"] svg { fill: #526174 !important; }
+        .stApp [data-testid="stNumberInput"] button {
+            background: #e8eef5 !important;
+            color: #172033 !important;
+            border-color: #b9c8d8 !important;
+        }
+
+        /* Düğmeler: ana işlemler dolu koyu yeşil/teal ve beyaz yazılı. */
+        .stApp .stButton > button[kind="primary"],
+        .stApp .stFormSubmitButton > button[kind="primary"],
+        .stApp .stDownloadButton > button,
+        .stApp button[data-testid="stBaseButton-primary"] {
+            background: #126b5d !important;
+            color: #ffffff !important;
+            -webkit-text-fill-color: #ffffff !important;
+            border: 1px solid #126b5d !important;
+            border-radius: 10px !important;
+            font-weight: 650 !important;
+            box-shadow: 0 2px 6px rgba(15, 75, 67, .16) !important;
+        }
+        .stApp .stButton > button[kind="primary"] *,
+        .stApp .stFormSubmitButton > button[kind="primary"] *,
+        .stApp .stDownloadButton > button *,
+        .stApp button[data-testid="stBaseButton-primary"] * { color: #ffffff !important; }
+        .stApp .stButton > button[kind="primary"]:hover,
+        .stApp .stFormSubmitButton > button[kind="primary"]:hover,
+        .stApp .stDownloadButton > button:hover,
+        .stApp button[data-testid="stBaseButton-primary"]:hover {
+            background: #0e594e !important;
+            border-color: #0e594e !important;
+        }
+        .stApp .stButton > button[kind="secondary"],
+        .stApp button[data-testid="stBaseButton-secondary"] {
+            background: #ffffff !important;
+            color: #173047 !important;
+            -webkit-text-fill-color: #173047 !important;
+            border: 1px solid #a9bacb !important;
+            border-radius: 10px !important;
+        }
+        .stApp .stButton > button[kind="secondary"] *,
+        .stApp button[data-testid="stBaseButton-secondary"] * { color: #173047 !important; }
+        .stApp .stButton > button[kind="secondary"]:hover,
+        .stApp button[data-testid="stBaseButton-secondary"]:hover { background: #e7eff6 !important; }
+
+        /* Kartlar, ölçüm kutuları, açılır paneller ve sekmeler. */
         .stApp [data-testid="stMetric"] {
-            background: rgba(255,255,255,.78);
-            border: 1px solid rgba(71,85,105,.16);
-            border-radius: 12px;
-            padding: .65rem .8rem;
+            background: #ffffff !important;
+            border: 1px solid #d5dfe9 !important;
+            border-radius: 12px !important;
+            padding: .65rem .8rem !important;
+            box-shadow: 0 2px 8px rgba(29, 52, 75, .045) !important;
         }
-        .stApp [data-testid="stTabs"] button { color: #1e293b !important; }
+        .stApp [data-testid="stMetricLabel"],
+        .stApp [data-testid="stMetricLabel"] *,
+        .stApp [data-testid="stMetricValue"],
+        .stApp [data-testid="stMetricDelta"] { color: #172033 !important; }
+        .stApp [data-testid="stTabs"] [role="tab"] {
+            color: #34465a !important;
+            border-bottom-color: #cbd6e2 !important;
+        }
+        .stApp [data-testid="stTabs"] [role="tab"][aria-selected="true"] {
+            color: #0d665b !important;
+            border-bottom: 3px solid #147d6e !important;
+        }
+        .stApp [data-testid="stExpander"] details,
+        .stApp [data-testid="stExpander"] summary,
+        .stApp [data-testid="stExpander"] summary * {
+            background: #ffffff !important;
+            color: #172033 !important;
+            border-color: #d2dce7 !important;
+        }
+        .stApp [data-testid="stExpander"] [data-testid="stMarkdownContainer"] * { color: #172033 !important; }
+        .stApp [data-testid="stForm"] {
+            background: rgba(255,255,255,.82) !important;
+            border-color: #d4dee9 !important;
+        }
+        .stApp [data-testid="stDataFrame"], .stApp table {
+            color: #172033 !important;
+            background: #ffffff !important;
+        }
+        .stApp th, .stApp td { color: #172033 !important; }
+
+        /* Fotoğraf yükleyici ve açılır seçim listeleri. */
+        .stApp [data-testid="stFileUploader"] section {
+            background: #ffffff !important;
+            border: 1px dashed #9aafc3 !important;
+        }
+        .stApp [data-testid="stFileUploader"] section,
+        .stApp [data-testid="stFileUploader"] section * {
+            color: #243449 !important;
+        }
+        .stApp [data-testid="stFileUploader"] button {
+            background: #e8eff6 !important;
+            color: #173047 !important;
+            border: 1px solid #a9bacb !important;
+        }
+        .stApp [data-baseweb="popover"],
+        .stApp [data-baseweb="popover"] *,
+        .stApp [role="listbox"], .stApp [role="option"] {
+            background-color: #ffffff !important;
+            color: #172033 !important;
+        }
+        .stApp [role="option"][aria-selected="true"] { background: #e4f1ee !important; }
+        .stApp [data-testid="stAlert"] { border-radius: 12px !important; }
+        .stApp [data-testid="stAlert"] p,
+        .stApp [data-testid="stAlert"] span { color: #172033 !important; }
+
+        /* Üst başlık açık temada da açık yüzey/koyu metin kullanır. */
+        .stApp .mathlab-hero {
+            color: #172033 !important;
+            background: linear-gradient(115deg, rgba(235,245,248,.96), rgba(245,249,253,.96)) !important;
+            border: 1px solid #cbdbe5 !important;
+            box-shadow: 0 3px 12px rgba(28,55,78,.05);
+        }
+        .stApp .mathlab-hero .mathlab-kicker { color: #126b5d !important; }
+        .stApp .mathlab-hero * { color: #172033; }
+        .stApp .mathlab-hero .mathlab-kicker { color: #126b5d !important; }
         </style>
         """,
         unsafe_allow_html=True,
@@ -304,11 +515,10 @@ def import_gemini_result():
 # Üst bilgi ve ana menü
 # -----------------------------------------------------------------------------
 st.markdown(
-    """<div style='padding:1.2rem 1.45rem;border:1px solid rgba(110,160,190,.28);border-radius:18px;"
-    "background:linear-gradient(115deg,rgba(20,65,88,.35),rgba(15,28,45,.35));margin-bottom:1rem'>"
-    "<div style='font-size:.75rem;letter-spacing:.16em;font-weight:700;color:#48c9b0'>MATEMATİK • ANALİZ • 3B MODELLEME</div>"
-    "<div style='font-size:2rem;font-weight:800;letter-spacing:-.04em;margin:.3rem 0'>MATH LAB</div>"
-    "<div style='opacity:.82'>Fonksiyonları hesaplayın, görselleştirin, yapay zekâ ile soruları okuyun ve 3B çıktılar üretin.</div></div>""",
+    """<div class="mathlab-hero" style="padding:1.2rem 1.45rem;border-radius:18px;margin-bottom:1rem">
+    <div class="mathlab-kicker" style="font-size:.75rem;letter-spacing:.16em;font-weight:700">MATEMATİK • ANALİZ • 3B MODELLEME</div>
+    <div style="font-size:2rem;font-weight:800;letter-spacing:-.04em;margin:.3rem 0">MATH LAB</div>
+    <div style="opacity:.88">Fonksiyonları hesaplayın, görselleştirin, yapay zekâ ile soruları okuyun ve 3B çıktılar üretin.</div></div>""",
     unsafe_allow_html=True,
 )
 
@@ -597,15 +807,15 @@ def render_settings_workspace():
         ["Sistem", "Koyu", "Açık"],
         horizontal=True,
         key="appearance_mode",
-        help="Sistem seçeneği cihaz/tarayıcı temasını izler. Koyu ve Açık seçenekleri Math Lab görünümünü değiştirir.",
+        help="Sistem ve Koyu aynı siyah, geometrik arka planlı görünümü kullanır. Açık tema yalnızca arayüz renklerini değiştirir; geometrik desen sabit kalır.",
     )
     current_theme = st.session_state.get("appearance_mode", "Sistem")
     if current_theme == "Koyu":
-        st.info("Koyu tema seçili. Değişiklik bu oturumda uygulanır.")
+        st.info("Koyu tema seçili. Sistem görünümüyle aynı siyah ve geometrik tasarım kullanılır.")
     elif current_theme == "Açık":
         st.info("Açık tema seçili. Değişiklik bu oturumda uygulanır.")
     else:
-        st.info("Sistem teması seçili. Tarayıcı/cihaz görünümü kullanılır.")
+        st.info("Sistem görünümü seçili. Koyu temayla aynı siyah ve geometrik tasarım kullanılır.")
 
     st.divider()
     st.subheader("Gemini API bağlantısı")
