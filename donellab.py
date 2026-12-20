@@ -142,11 +142,11 @@ if appearance_mode in ("Sistem", "Koyu"):
         """
         <style>
         .stApp, [data-testid="stAppViewContainer"], [data-testid="stSidebar"] {
-            background-color: #0d1726 !important;
+            background-color: #090b0e !important;
             color: #e7edf5 !important;
             color-scheme: dark;
         }
-        [data-testid="stHeader"] { background: rgba(13,23,38,.86) !important; }
+        [data-testid="stHeader"] { background: rgba(9,11,14,.90) !important; }
         .stApp .block-container { background: transparent !important; }
         .stApp p, .stApp label, .stApp h1, .stApp h2, .stApp h3,
         .stApp h4, .stApp h5, .stApp li,
@@ -155,51 +155,51 @@ if appearance_mode in ("Sistem", "Koyu"):
             color: #e7edf5;
         }
         .stApp [data-testid="stCaptionContainer"],
-        .stApp small { color: #aab8c9 !important; }
+        .stApp small { color: #b6bec8 !important; }
         .stApp input, .stApp textarea,
         .stApp [data-baseweb="input"] > div,
         .stApp [data-baseweb="textarea"] > div,
         .stApp [data-baseweb="select"] > div,
         .stApp [data-testid="stNumberInput"] input {
-            background-color: #17263a !important;
+            background-color: #15191f !important;
             color: #f3f6fb !important;
-            border-color: rgba(145,170,200,.38) !important;
+            border-color: rgba(180,190,202,.30) !important;
         }
-        .stApp input::placeholder, .stApp textarea::placeholder { color: #aab8c9 !important; }
+        .stApp input::placeholder, .stApp textarea::placeholder { color: #b6bec8 !important; }
         .stApp [data-testid="stMetric"] {
-            background: rgba(23,38,58,.72) !important;
-            border: 1px solid rgba(145,170,200,.22) !important;
+            background: rgba(20,24,30,.86) !important;
+            border: 1px solid rgba(180,190,202,.18) !important;
             border-radius: 12px;
             padding: .65rem .8rem;
         }
         .stApp [data-testid="stMetricLabel"], .stApp [data-testid="stMetricValue"],
         .stApp [data-testid="stMetricDelta"] { color: #e7edf5 !important; }
-        .stApp [data-testid="stTabs"] [role="tab"] { color: #dce7f5 !important; }
+        .stApp [data-testid="stTabs"] [role="tab"] { color: #e2e7ed !important; }
         .stApp [data-testid="stTabs"] [role="tab"][aria-selected="true"] {
             color: #70d9c7 !important;
             border-bottom-color: #35b9a5 !important;
         }
         .stApp [data-testid="stExpander"] details,
         .stApp [data-testid="stExpander"] summary {
-            background: rgba(23,38,58,.58) !important;
+            background: rgba(19,23,29,.76) !important;
             color: #e7edf5 !important;
-            border-color: rgba(145,170,200,.22) !important;
+            border-color: rgba(180,190,202,.18) !important;
         }
         .stApp [data-testid="stExpander"] [data-testid="stMarkdownContainer"] * { color: #e7edf5; }
         .stApp [data-testid="stDataFrame"], .stApp table {
             color: #e7edf5 !important;
         }
         .stApp [data-testid="stFileUploader"] section {
-            background: rgba(23,38,58,.55) !important;
-            border-color: rgba(145,170,200,.38) !important;
+            background: rgba(19,23,29,.70) !important;
+            border-color: rgba(180,190,202,.30) !important;
         }
         .stApp [data-testid="stFileUploader"] section, 
         .stApp [data-testid="stFileUploader"] section * { color: #e7edf5 !important; }
         .stApp [data-testid="stAlert"] { border-radius: 12px; }
         .stApp .mathlab-hero {
-            color: #edf5ff !important;
-            background: linear-gradient(115deg, rgba(20,65,88,.48), rgba(15,28,45,.62));
-            border: 1px solid rgba(110,160,190,.30);
+            color: #f0f2f5 !important;
+            background: linear-gradient(115deg, rgba(25,29,35,.76), rgba(12,14,18,.82));
+            border: 1px solid rgba(170,180,190,.20);
         }
         .stApp .mathlab-hero .mathlab-kicker { color: #48c9b0 !important; }
         .stApp .stButton > button[kind="primary"],
@@ -218,7 +218,7 @@ if appearance_mode in ("Sistem", "Koyu"):
             border-color: #43b6a6 !important;
         }
         .stApp [data-baseweb="popover"], .stApp [role="listbox"] {
-            background: #17263a !important;
+            background: #15191f !important;
             color: #f3f6fb !important;
         }
         .stApp [role="option"] { color: #f3f6fb !important; }
