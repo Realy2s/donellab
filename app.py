@@ -132,7 +132,7 @@ if st.session_state.get("main_section") == "Gemini API":
     st.session_state["main_section"] = "Gemini Soru Analizi"
 
 # Görünüm tercihi:
-# Sistem ve Koyu aynı siyah/geometrik Math Lab görünümünü kullanır.
+# Sistem ve Koyu Streamlit koyu tema renklerini kullanır.
 # Açık tema yalnızca arayüz yüzeylerini ve metin kontrastını değiştirir;
 # .stApp::before ve ::after dekor katmanları yukarıdaki sabit CSS olarak kalır.
 appearance_mode = st.session_state.get("appearance_mode", "Sistem")
@@ -141,33 +141,39 @@ if appearance_mode in ("Sistem", "Koyu"):
     st.markdown(
         """
         <style>
-        .stApp, [data-testid="stAppViewContainer"], [data-testid="stSidebar"] {
-            background-color: #090b0e !important;
-            color: #e7edf5 !important;
+        /* Ana arka planı sabit bir renge zorlamıyoruz: Streamlit'in seçili
+           tema rengini kullanıyoruz (varsayılan koyu tema dahil). */
+        .stApp, [data-testid="stAppViewContainer"] {
+            background-color: var(--background-color) !important;
+            color: var(--text-color) !important;
             color-scheme: dark;
         }
-        [data-testid="stHeader"] { background: rgba(9,11,14,.90) !important; }
+        [data-testid="stSidebar"] {
+            background-color: var(--secondary-background-color) !important;
+            color: var(--text-color) !important;
+        }
+        [data-testid="stHeader"] { background: var(--background-color) !important; }
         .stApp .block-container { background: transparent !important; }
         .stApp p, .stApp label, .stApp h1, .stApp h2, .stApp h3,
         .stApp h4, .stApp h5, .stApp li,
         .stApp [data-testid="stMarkdownContainer"],
         .stApp [data-testid="stWidgetLabel"] {
-            color: #e7edf5;
+            color: var(--text-color);
         }
         .stApp [data-testid="stCaptionContainer"],
-        .stApp small { color: #b6bec8 !important; }
+        .stApp small { color: var(--text-color) !important; opacity: .76; }
         .stApp input, .stApp textarea,
         .stApp [data-baseweb="input"] > div,
         .stApp [data-baseweb="textarea"] > div,
         .stApp [data-baseweb="select"] > div,
         .stApp [data-testid="stNumberInput"] input {
-            background-color: #15191f !important;
-            color: #f3f6fb !important;
+            background-color: var(--secondary-background-color) !important;
+            color: var(--text-color) !important;
             border-color: rgba(180,190,202,.30) !important;
         }
-        .stApp input::placeholder, .stApp textarea::placeholder { color: #b6bec8 !important; }
+        .stApp input::placeholder, .stApp textarea::placeholder { color: var(--text-color) !important; opacity: .62; }
         .stApp [data-testid="stMetric"] {
-            background: rgba(20,24,30,.86) !important;
+            background: var(--secondary-background-color) !important;
             border: 1px solid rgba(180,190,202,.18) !important;
             border-radius: 12px;
             padding: .65rem .8rem;
@@ -181,8 +187,8 @@ if appearance_mode in ("Sistem", "Koyu"):
         }
         .stApp [data-testid="stExpander"] details,
         .stApp [data-testid="stExpander"] summary {
-            background: rgba(19,23,29,.76) !important;
-            color: #e7edf5 !important;
+            background: var(--secondary-background-color) !important;
+            color: var(--text-color) !important;
             border-color: rgba(180,190,202,.18) !important;
         }
         .stApp [data-testid="stExpander"] [data-testid="stMarkdownContainer"] * { color: #e7edf5; }
@@ -190,7 +196,7 @@ if appearance_mode in ("Sistem", "Koyu"):
             color: #e7edf5 !important;
         }
         .stApp [data-testid="stFileUploader"] section {
-            background: rgba(19,23,29,.70) !important;
+            background: var(--secondary-background-color) !important;
             border-color: rgba(180,190,202,.30) !important;
         }
         .stApp [data-testid="stFileUploader"] section, 
@@ -218,10 +224,10 @@ if appearance_mode in ("Sistem", "Koyu"):
             border-color: #43b6a6 !important;
         }
         .stApp [data-baseweb="popover"], .stApp [role="listbox"] {
-            background: #15191f !important;
-            color: #f3f6fb !important;
+            background: var(--secondary-background-color) !important;
+            color: var(--text-color) !important;
         }
-        .stApp [role="option"] { color: #f3f6fb !important; }
+        .stApp [role="option"] { color: var(--text-color) !important; }
         </style>
         """,
         unsafe_allow_html=True,
@@ -807,15 +813,15 @@ def render_settings_workspace():
         ["Sistem", "Koyu", "Açık"],
         horizontal=True,
         key="appearance_mode",
-        help="Sistem ve Koyu aynı siyah, geometrik arka planlı görünümü kullanır. Açık tema yalnızca arayüz renklerini değiştirir; geometrik desen sabit kalır.",
+        help="Sistem ve Koyu Streamlit koyu tema renklerini kullanır. Açık tema arayüz renklerini değiştirir; geometrik desen sabit kalır.",
     )
     current_theme = st.session_state.get("appearance_mode", "Sistem")
     if current_theme == "Koyu":
-        st.info("Koyu tema seçili. Sistem görünümüyle aynı siyah ve geometrik tasarım kullanılır.")
+        st.info("Koyu tema seçili. Streamlit koyu tema renkleri ve geometrik arka plan kullanılır.")
     elif current_theme == "Açık":
         st.info("Açık tema seçili. Değişiklik bu oturumda uygulanır.")
     else:
-        st.info("Sistem görünümü seçili. Koyu temayla aynı siyah ve geometrik tasarım kullanılır.")
+        st.info("Sistem görünümü seçili. Streamlit koyu tema renkleri ve geometrik arka plan kullanılır.")
 
     st.divider()
     st.subheader("Gemini API bağlantısı")
